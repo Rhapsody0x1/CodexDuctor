@@ -1,7 +1,7 @@
 """Edit-mode stream editor for Telegram messages.
 
 Maintains a single Telegram message that is continuously edited as content
-arrives.  Consecutive identical tool events are collapsed (``[TOOL: Bash] x3``).
+arrives. Consecutive identical tool events are collapsed (``[TOOL: Bash] x3``).
 Falls back to append mode after persistent edit failures.
 """
 
@@ -10,18 +10,21 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 
+from ductor_bot.cli.stream_events import ToolUseEvent
 from ductor_bot.messenger.telegram.buttons import extract_buttons
 from ductor_bot.messenger.telegram.formatting import (
     TELEGRAM_MSG_LIMIT,
     markdown_to_telegram_html,
     split_html_message,
 )
+from ductor_bot.messenger.telegram.streaming import _render_tool_html
 
 if TYPE_CHECKING:
     from aiogram import Bot
@@ -63,12 +66,15 @@ class _ToolTracker:
         """Render all entries as Telegram HTML lines."""
         parts: list[str] = []
         for entry in self._entries:
-            escaped = html.escape(entry.name)
             suffix = f" x{entry.count}" if entry.count > 1 else ""
             if entry.style == "system":
+                escaped = html.escape(entry.name)
                 parts.append(f"<i>[{escaped}]{suffix}</i>")
             else:
-                parts.append(f"<b>[TOOL: {escaped}]{suffix}</b>")
+                rendered = entry.name
+                if not rendered.startswith("<b>[TOOL: "):
+                    rendered = f"<b>[TOOL: {html.escape(rendered)}]</b>"
+                parts.append(f"{rendered}{suffix}")
         return "\n".join(parts)
 
     @property
@@ -136,15 +142,15 @@ class EditStreamEditor:
         self._s.raw_text_parts.append(text)
         await self._schedule_edit()
 
-    async def append_tool(self, tool_name: str) -> None:
+    async def append_tool(self, tool: str | ToolUseEvent) -> None:
         """Record a tool event (collapsed with consecutive duplicates)."""
         if self._s.fallen_back:
-            indicator = f"<b>[TOOL: {html.escape(tool_name)}]</b>"
+            indicator = _render_tool_html(tool)
             await self._send_new(indicator)
             return
         # Transition text -> tool: seal the text block
         self._flush_text_segment()
-        self._s.tool_tracker.add(tool_name)
+        self._s.tool_tracker.add(_render_tool_html(tool))
         await self._schedule_edit()
 
     async def append_system(self, text: str) -> None:
@@ -160,15 +166,21 @@ class EditStreamEditor:
         self._s.tool_tracker.add(text, style="system")
         await self._schedule_edit()
 
-    async def finalize(self, full_text: str) -> None:
-        """Force a final edit with indicators stripped for a clean message."""
+    async def finalize(self, full_text: str, *, final_visible_text: str | None = None) -> None:
+        """Force a final edit, keeping tool indicators but removing system statuses."""
         self._cancel_timer()
         if self._s.fallen_back:
             return
-        self._flush_text_segment()
-        # Discard pending indicators and strip flushed ones from active portion.
-        self._s.tool_tracker = _ToolTracker()
-        self._strip_active_indicators()
+        if final_visible_text is not None:
+            self._flush_text_segment()
+            self._flush_tool_segment()
+            self._replace_active_visible_text(final_visible_text)
+            self._s.raw_text_parts = []
+            self._s.tool_tracker = _ToolTracker()
+        else:
+            self._flush_text_segment()
+            self._flush_tool_segment()
+        self._strip_active_system_indicators()
         await self._do_edit()
         await self._attach_buttons(full_text)
 
@@ -193,16 +205,71 @@ class EditStreamEditor:
         self._s.segments.append(self._s.tool_tracker.render_html())
         self._s.tool_tracker = _ToolTracker()
 
-    def _strip_active_indicators(self) -> None:
-        """Remove indicator segments from the active (un-sealed) portion."""
+    def _collect_active_tool_segments(self) -> list[str]:
+        """Collect active indicator segments, filtered down to tool entries only."""
         start = self._s.sealed_segment_idx
-        cleaned = [
-            self._s.segments[i]
-            for i in range(start, len(self._s.segments))
-            if i not in self._s.indicator_indices
-        ]
+        collected: list[str] = []
+        for i in range(start, len(self._s.segments)):
+            if i not in self._s.indicator_indices:
+                continue
+            filtered = _tool_only_html(self._s.segments[i])
+            if filtered:
+                collected.append(filtered)
+        if self._s.tool_tracker.has_entries:
+            filtered = _tool_only_html(self._s.tool_tracker.render_html())
+            if filtered:
+                collected.append(filtered)
+        return collected
+
+    def _replace_active_visible_text(self, final_visible_text: str) -> None:
+        """Trim active text segments to ``final_visible_text`` while preserving order."""
+        start = self._s.sealed_segment_idx
+        prefix_segments = self._s.segments[:start]
+        prefix_indicator_indices = {i for i in self._s.indicator_indices if i < start}
+
+        remaining = final_visible_text
+        rebuilt_active: list[str] = []
+        rebuilt_indicator_indices: set[int] = set()
+
+        for idx in range(start, len(self._s.segments)):
+            segment = self._s.segments[idx]
+            if idx in self._s.indicator_indices:
+                rebuilt_indicator_indices.add(start + len(rebuilt_active))
+                rebuilt_active.append(segment)
+                continue
+
+            if not remaining.strip():
+                continue
+
+            plain = _html_to_plain_text(segment)
+            if not plain:
+                continue
+
+            consumed, remaining = _split_visible_text_prefix(remaining, len(plain))
+            if consumed.strip():
+                rebuilt_active.append(markdown_to_telegram_html(consumed))
+
+        if remaining.strip():
+            rebuilt_active.append(markdown_to_telegram_html(remaining))
+
+        self._s.segments = prefix_segments + rebuilt_active
+        self._s.indicator_indices = prefix_indicator_indices | rebuilt_indicator_indices
+
+    def _strip_active_system_indicators(self) -> None:
+        """Remove system indicators while preserving tool blocks in active segments."""
+        start = self._s.sealed_segment_idx
+        cleaned: list[str] = []
+        kept_indicator_indices = {i for i in self._s.indicator_indices if i < start}
+        for i in range(start, len(self._s.segments)):
+            segment = self._s.segments[i]
+            if i in self._s.indicator_indices:
+                segment = _tool_only_html(segment)
+                if not segment:
+                    continue
+                kept_indicator_indices.add(start + len(cleaned))
+            cleaned.append(segment)
         self._s.segments = self._s.segments[:start] + cleaned
-        self._s.indicator_indices.clear()
+        self._s.indicator_indices = kept_indicator_indices
 
     def _render_active_html(self) -> str:
         """Render un-sealed segments + pending text/tools (read-only)."""
@@ -416,3 +483,35 @@ def _log_task_error(task: asyncio.Task[None]) -> None:
     exc = task.exception()
     if exc is not None:
         logger.error("Deferred edit failed: %s", exc, exc_info=exc)
+
+
+def _tool_only_html(html_text: str) -> str:
+    """Drop system-status lines from an indicator block, preserving tool lines."""
+    kept = [
+        line
+        for line in html_text.splitlines()
+        if not _is_system_indicator_line(line)
+    ]
+    return "\n".join(line for line in kept if line.strip())
+
+
+def _is_system_indicator_line(line: str) -> bool:
+    stripped = line.strip()
+    return stripped.startswith("<i>[") and stripped.endswith("</i>")
+
+
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _html_to_plain_text(html_text: str) -> str:
+    """Approximate the visible text length of a rendered HTML segment."""
+    return html.unescape(_HTML_TAG_RE.sub("", html_text))
+
+
+def _split_visible_text_prefix(text: str, target_len: int) -> tuple[str, str]:
+    """Split *text* into a prefix of at most ``target_len`` chars and the remainder."""
+    if target_len <= 0 or not text:
+        return "", text
+    if len(text) <= target_len:
+        return text, ""
+    return text[:target_len], text[target_len:]

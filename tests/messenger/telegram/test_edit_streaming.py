@@ -84,7 +84,7 @@ class TestEditStreamEditor:
         await editor.finalize("")
         # Find the last call that contains the tool indicator
         last_text = self._get_last_message_text(bot)
-        assert "[TOOL: Bash] x3" in last_text
+        assert "<b>[TOOL: Bash]</b> x3" in last_text
 
     async def test_tool_collapse_mixed(self) -> None:
         bot, editor = _make_editor()
@@ -93,7 +93,7 @@ class TestEditStreamEditor:
         await editor.append_tool("Write")
         await editor.finalize("")
         last_text = self._get_last_message_text(bot)
-        assert "[TOOL: Bash] x2" in last_text
+        assert "<b>[TOOL: Bash]</b> x2" in last_text
         assert "[TOOL: Write]" in last_text
         assert "x1" not in last_text  # Single tools have no count
 
@@ -104,14 +104,14 @@ class TestEditStreamEditor:
         await editor.append_text("After tools")
         await editor.finalize("")
         last_text = self._get_last_message_text(bot)
-        # Indicators are stripped from the final message
         assert "Before tools" in last_text
         assert "After tools" in last_text
-        assert "[TOOL: Bash]" not in last_text
+        assert "[TOOL: Bash]" in last_text
         # Text ordering is preserved
         before_pos = last_text.find("Before tools")
+        tool_pos = last_text.find("[TOOL: Bash]")
         after_pos = last_text.find("After tools")
-        assert before_pos < after_pos
+        assert before_pos < tool_pos < after_pos
 
     async def test_empty_text_ignored(self) -> None:
         bot, editor = _make_editor()
@@ -127,6 +127,15 @@ class TestEditStreamEditor:
         await editor.append_text("Content")
         await editor.finalize("")
         assert editor.has_content is True
+
+    async def test_finalize_can_override_visible_text(self) -> None:
+        bot, editor = _make_editor()
+        await editor.append_text("Before")
+        await editor.append_text("After")
+        await editor.finalize("", final_visible_text="Before")
+        last_text = self._get_last_message_text(bot)
+        assert "Before" in last_text
+        assert "After" not in last_text
 
     async def test_message_not_modified_ignored(self) -> None:
         bot, editor = _make_editor()
@@ -287,7 +296,7 @@ class TestToolTracker:
         for _ in range(4):
             tracker.add("Bash")
         result = tracker.render_html()
-        assert "[TOOL: Bash] x4</b>" in result
+        assert "<b>[TOOL: Bash]</b> x4" in result
 
     def test_mixed_tools(self) -> None:
         from ductor_bot.messenger.telegram.edit_streaming import _ToolTracker
@@ -300,9 +309,9 @@ class TestToolTracker:
         tracker.add("Read")
         tracker.add("Read")
         result = tracker.render_html()
-        assert "[TOOL: Bash] x2" in result
+        assert "<b>[TOOL: Bash]</b> x2" in result
         assert "[TOOL: Write]" in result
-        assert "[TOOL: Read] x3" in result
+        assert "<b>[TOOL: Read]</b> x3" in result
 
     def test_empty_tracker(self) -> None:
         from ductor_bot.messenger.telegram.edit_streaming import _ToolTracker
@@ -355,10 +364,10 @@ class TestToolTracker:
         assert "<b>[TOOL: THINKING]</b>" in result
 
 
-class TestIndicatorStripping:
-    """Test that finalize strips all indicators from the final message."""
+class TestIndicatorFinalization:
+    """Test how finalize treats indicators in the final message."""
 
-    async def test_finalize_strips_tool_indicators(self) -> None:
+    async def test_finalize_keeps_tool_indicators(self) -> None:
         bot, editor = _make_editor()
         await editor.append_text("Hello")
         await editor.append_tool("Bash")
@@ -368,7 +377,7 @@ class TestIndicatorStripping:
         last_text = _get_last_text(bot)
         assert "Hello" in last_text
         assert "World" in last_text
-        assert "TOOL" not in last_text
+        assert "<b>[TOOL: Bash]</b> x2" in last_text
 
     async def test_finalize_strips_system_indicators(self) -> None:
         bot, editor = _make_editor()
@@ -391,7 +400,33 @@ class TestIndicatorStripping:
         await editor.finalize("")
         last_text = _get_last_text(bot)
         assert "THINKING" not in last_text
-        assert "TOOL" not in last_text
+        assert "<b>[TOOL: Bash]</b>" in last_text
+
+    async def test_finalize_override_keeps_tool_indicators(self) -> None:
+        bot, editor = _make_editor()
+        await editor.append_tool("Bash")
+        await editor.append_tool("Bash")
+        await editor.append_text("Discard me")
+        await editor.finalize("", final_visible_text="Keep me")
+        last_text = _get_last_text(bot)
+        assert "<b>[TOOL: Bash]</b> x2" in last_text
+        assert "Keep me" in last_text
+        assert "Discard me" not in last_text
+
+    async def test_finalize_override_preserves_tool_order(self) -> None:
+        bot, editor = _make_editor()
+        await editor.append_text("Before file")
+        await editor.append_tool("Bash")
+        await editor.append_text(" After file")
+        await editor.finalize("", final_visible_text="Before file")
+
+        last_text = _get_last_text(bot)
+        before_pos = last_text.find("Before file")
+        tool_pos = last_text.find("[TOOL: Bash]")
+        assert before_pos != -1
+        assert tool_pos != -1
+        assert before_pos < tool_pos
+        assert "After file" not in last_text
 
 
 def _get_last_text(bot: MagicMock) -> str:

@@ -22,6 +22,28 @@ def extract_file_paths(text: str) -> list[str]:
     return FILE_PATH_RE.findall(text)
 
 
+class FileTagStreamSanitizer:
+    """Strip complete ``<file:...>`` tags across streaming chunk boundaries."""
+
+    def __init__(self) -> None:
+        self._carry = ""
+
+    def feed(self, text: str) -> str:
+        data = self._carry + text
+        carry_start = data.rfind("<file:")
+        if carry_start != -1 and ">" not in data[carry_start:]:
+            stable = data[:carry_start]
+            self._carry = data[carry_start:]
+        else:
+            stable = data
+            self._carry = ""
+        return FILE_PATH_RE.sub("", stable)
+
+    def flush(self) -> str:
+        self._carry = ""
+        return ""
+
+
 def path_from_file_tag(file_tag: str) -> Path:
     """Convert one ``<file:...>`` payload to a local filesystem path.
 
@@ -100,10 +122,27 @@ def _resolve_container_path(path: Path) -> Path:
         relative = path.relative_to(_DOCKER_MOUNT)
     except ValueError:
         return path
-    ductor_home = Path(
-        os.environ.get("DUCTOR_HOME", str(Path.home() / ".ductor")),
-    ).expanduser()
-    return ductor_home / relative
+
+    # In compose/sandbox deployments the runtime may have direct access to the
+    # mounted ``/ductor`` tree even when ``DUCTOR_HOME`` is unset or incorrect.
+    if path.exists():
+        return path
+
+    env_home = os.environ.get("DUCTOR_HOME")
+    candidates: list[Path] = []
+    if env_home:
+        candidates.append(Path(env_home).expanduser() / relative)
+    candidates.append((Path.home() / ".ductor").expanduser() / relative)
+
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+
+    if env_home:
+        return Path(env_home).expanduser() / relative
+    if Path(_DOCKER_MOUNT).exists():
+        return path
+    return (Path.home() / ".ductor").expanduser() / relative
 
 
 def _normalize_windows_tag_path(value: str) -> str:

@@ -140,6 +140,7 @@ class TestPathFromFileTag:
         with (
             patch.dict("os.environ", {"DUCTOR_HOME": "/home/user/.ductor"}),
             patch("ductor_bot.files.tags.is_windows", return_value=False),
+            patch("ductor_bot.files.tags.Path.exists", return_value=False),
         ):
             path = path_from_file_tag("/ductor/workspace/output_to_user/img.png")
         assert path == Path("/home/user/.ductor/workspace/output_to_user/img.png")
@@ -148,6 +149,7 @@ class TestPathFromFileTag:
         with (
             patch.dict("os.environ", {"DUCTOR_HOME": "/home/user/.ductor"}),
             patch("ductor_bot.files.tags.is_windows", return_value=False),
+            patch("ductor_bot.files.tags.Path.exists", return_value=False),
         ):
             path = path_from_file_tag("/ductor/sessions.json")
         assert path == Path("/home/user/.ductor/sessions.json")
@@ -156,3 +158,30 @@ class TestPathFromFileTag:
         with patch("ductor_bot.files.tags.is_windows", return_value=False):
             path = path_from_file_tag("/home/user/.ductor/workspace/file.txt")
         assert path == Path("/home/user/.ductor/workspace/file.txt")
+
+    def test_docker_path_kept_when_mount_exists_and_env_missing(self, tmp_path: Path) -> None:
+        docker_root = tmp_path / "ductor"
+        target = docker_root / "workspace/output_to_user/img.png"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+        with (
+            patch("ductor_bot.files.tags._DOCKER_MOUNT", str(docker_root)),
+            patch.dict("os.environ", {}, clear=True),
+            patch("ductor_bot.files.tags.is_windows", return_value=False),
+        ):
+            path = path_from_file_tag(f"{docker_root}/workspace/output_to_user/img.png")
+
+        assert path == target
+
+    def test_docker_path_falls_back_to_home_when_mount_missing(self) -> None:
+        with (
+            patch("ductor_bot.files.tags._DOCKER_MOUNT", "/ductor"),
+            patch.dict("os.environ", {}, clear=True),
+            patch("ductor_bot.files.tags.is_windows", return_value=False),
+            patch("ductor_bot.files.tags.Path.exists", return_value=False),
+            patch("ductor_bot.files.tags.Path.home", return_value=Path("/root")),
+        ):
+            path = path_from_file_tag("/ductor/workspace/output_to_user/img.png")
+
+        assert path == Path("/root/.ductor/workspace/output_to_user/img.png")
