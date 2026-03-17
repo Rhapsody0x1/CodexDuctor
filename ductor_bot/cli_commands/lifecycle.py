@@ -14,6 +14,7 @@ from typing import NoReturn
 from rich.console import Console
 from rich.panel import Panel
 
+from ductor_bot.infra.deployment import is_compose_deployment
 from ductor_bot.infra.fs import robust_rmtree
 from ductor_bot.infra.platform import is_windows
 from ductor_bot.infra.restart import EXIT_RESTART
@@ -45,6 +46,11 @@ def _stop_service_if_running() -> None:
 
 def _stop_docker_container(container_name: str) -> None:
     """Stop and remove a Docker container."""
+    if is_compose_deployment():
+        _console.print(
+            "[dim]Compose deployment active; sandbox container is managed externally.[/dim]"
+        )
+        return
     if not shutil.which("docker"):
         return
     _console.print(f"[dim]Stopping Docker container '{container_name}'...[/dim]")

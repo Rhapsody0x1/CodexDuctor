@@ -14,6 +14,7 @@ from ductor_bot.background import (
 )
 from ductor_bot.cli.process_registry import ProcessRegistry
 from ductor_bot.cli.service import CLIService, CLIServiceConfig
+from ductor_bot.cli.stream_events import ToolUseEvent
 from ductor_bot.config import AgentConfig
 from ductor_bot.cron.manager import CronManager
 from ductor_bot.errors import (
@@ -76,6 +77,7 @@ logger = logging.getLogger(__name__)
 
 _TextCallback = Callable[[str], Awaitable[None]]
 _SystemStatusCallback = Callable[[str | None], Awaitable[None]]
+_ToolCallback = Callable[[ToolUseEvent], Awaitable[None]]
 
 
 @dataclass(slots=True)
@@ -97,7 +99,7 @@ class _MessageDispatch:
     cmd: str
     streaming: bool = False
     on_text_delta: _TextCallback | None = None
-    on_tool_activity: _TextCallback | None = None
+    on_tool_activity: _ToolCallback | None = None
     on_system_status: _SystemStatusCallback | None = None
 
     def streaming_callbacks(self) -> StreamingCallbacks:
@@ -137,6 +139,8 @@ class Orchestrator:
                 max_budget_usd=config.max_budget_usd,
                 permission_mode=config.permission_mode,
                 reasoning_effort=config.reasoning_effort,
+                codex_service_tier=config.codex_service_tier,
+                codex_context_mode=config.codex_context_mode,
                 gemini_api_key=config.gemini_api_key,
                 docker_container=docker_container,
                 claude_cli_parameters=tuple(config.cli_parameters.claude),
@@ -271,7 +275,7 @@ class Orchestrator:
         text: str,
         *,
         on_text_delta: _TextCallback | None = None,
-        on_tool_activity: _TextCallback | None = None,
+        on_tool_activity: _ToolCallback | None = None,
         on_system_status: _SystemStatusCallback | None = None,
     ) -> OrchestratorResult:
         """Main entry point with streaming support."""
@@ -600,6 +604,8 @@ class Orchestrator:
                 "max_budget_usd",
                 "permission_mode",
                 "reasoning_effort",
+                "codex_service_tier",
+                "codex_context_mode",
                 "cli_parameters",
             )
         ):
@@ -612,6 +618,8 @@ class Orchestrator:
                     max_budget_usd=config.max_budget_usd,
                     permission_mode=config.permission_mode,
                     reasoning_effort=config.reasoning_effort,
+                    codex_service_tier=config.codex_service_tier,
+                    codex_context_mode=config.codex_context_mode,
                     gemini_api_key=config.gemini_api_key,
                     docker_container=self._cli_service._config.docker_container,
                     claude_cli_parameters=tuple(config.cli_parameters.claude),

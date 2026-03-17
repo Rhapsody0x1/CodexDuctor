@@ -17,6 +17,19 @@ from ductor_bot.cli.stream_events import (
 
 logger = logging.getLogger(__name__)
 
+_PATH_KEYS = frozenset(
+    {
+        "path",
+        "file",
+        "filepath",
+        "target",
+        "targets",
+        "files",
+        "paths",
+        "destination",
+    }
+)
+
 
 def parse_codex_jsonl(raw: str) -> tuple[str, str | None, dict[str, Any] | None]:
     """Parse Codex JSONL output into (result_text, thread_id, usage)."""
@@ -239,11 +252,102 @@ def _parse_tool_item(item: dict[str, Any], item_type: str, event_type: str) -> l
     """Extract tool indicator from a Codex item (``item.started`` only)."""
     if event_type != "item.started":
         return []
+    phase = event_type.split(".", 1)[1] if "." in event_type else "started"
+    parameters = _extract_tool_parameters(item, item_type)
+    command = str(item.get("command", "") or "").strip()
+    paths = _extract_path_targets(item)
     if item_type == "mcp_tool_call":
         name = item.get("name") or item.get("tool_name") or "MCP"
-        return [ToolUseEvent(type="assistant", tool_name=str(name))]
+        return [
+            ToolUseEvent(
+                type="assistant",
+                tool_name=str(name),
+                tool_id=_as_optional_str(item.get("id")),
+                phase=phase,
+                parameters=parameters,
+                command_excerpt=command,
+                path_targets=paths,
+                raw_item_type=item_type,
+            )
+        ]
     tool_name = _CODEX_ITEM_TOOL_MAP.get(item_type)
-    return [ToolUseEvent(type="assistant", tool_name=tool_name)] if tool_name else []
+    return (
+        [
+            ToolUseEvent(
+                type="assistant",
+                tool_name=tool_name,
+                tool_id=_as_optional_str(item.get("id")),
+                phase=phase,
+                parameters=parameters,
+                command_excerpt=command,
+                path_targets=paths,
+                raw_item_type=item_type,
+            )
+        ]
+        if tool_name
+        else []
+    )
+
+
+def _extract_tool_parameters(item: dict[str, Any], item_type: str) -> dict[str, Any] | None:
+    """Extract a small structured subset useful for chat rendering."""
+    raw = item.get("arguments")
+    if isinstance(raw, dict):
+        return raw
+    raw = item.get("parameters")
+    if isinstance(raw, dict):
+        return raw
+
+    extracted: dict[str, Any] = {}
+    if item_type == "command_execution":
+        command = str(item.get("command", "") or "").strip()
+        if command:
+            extracted["command"] = command
+    for key in ("query", "prompt", "url", "name", "tool_name", "status"):
+        value = item.get(key)
+        if isinstance(value, (str, int, float, bool)) and value not in ("", None):
+            extracted[key] = value
+    path_targets = _extract_path_targets(item)
+    if path_targets:
+        extracted["paths"] = path_targets
+    return extracted or None
+
+
+def _extract_path_targets(payload: Any) -> list[str]:
+    """Recursively gather likely path strings from a tool payload."""
+    found: list[str] = []
+    _collect_path_targets(payload, found)
+    seen: set[str] = set()
+    result: list[str] = []
+    for entry in found:
+        normalized = entry.strip()
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        result.append(normalized)
+    return result
+
+
+def _collect_path_targets(payload: Any, found: list[str], *, key: str = "") -> None:
+    if isinstance(payload, dict):
+        for child_key, value in payload.items():
+            _collect_path_targets(value, found, key=str(child_key))
+        return
+    if isinstance(payload, list):
+        for item in payload:
+            _collect_path_targets(item, found, key=key)
+        return
+    if isinstance(payload, str):
+        lowered_key = key.lower()
+        if lowered_key in _PATH_KEYS or "/" in payload or payload.endswith((".py", ".md", ".json")):
+            found.append(payload)
+
+
+def _as_optional_str(value: object) -> str | None:
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or None
+    return None
 
 
 class CodexThinkingFilter:

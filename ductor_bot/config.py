@@ -236,8 +236,8 @@ class AgentConfig(BaseModel):
     """Top-level configuration loaded from config.json."""
 
     log_level: str = "INFO"
-    provider: str = "claude"
-    model: str = "opus"
+    provider: str = "codex"
+    model: str = "gpt-5.4"
     ductor_home: str = "~/.ductor"
     idle_timeout_minutes: int = 1440
     session_age_warning_hours: int = 12
@@ -249,6 +249,8 @@ class AgentConfig(BaseModel):
     permission_mode: str = "bypassPermissions"
     cli_timeout: float = 1800.0
     reasoning_effort: str = "medium"
+    codex_service_tier: str = "inherit"
+    codex_context_mode: str = "inherit"
     file_access: str = "all"
     gemini_api_key: str | None = None
     streaming: StreamingConfig = Field(default_factory=StreamingConfig)

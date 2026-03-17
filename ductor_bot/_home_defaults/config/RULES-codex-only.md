@@ -17,12 +17,16 @@ Edit only when the user asks for behavior changes.
 
 - `provider`: `codex`
 - `model`: default model id
-  - Available models:
+  - Preferred default: `gpt-5.4`
+  - Common discovered models:
+    - `gpt-5.4` - Flagship Codex-compatible model, shown with `1M` badge
+    - `gpt-5.3-codex` - Frontier agentic coding model
     - `gpt-5.2-codex` - Frontier agentic coding model
-    - `gpt-5.3-codex` - Latest frontier agentic coding model
     - `gpt-5.1-codex-max` - Codex-optimized for deep and fast reasoning
-    - `gpt-5.2` - Latest frontier model
+    - `gpt-5.2` - General frontier model
     - `gpt-5.1-codex-mini` - Cheaper, faster (limited reasoning)
+  - Runtime discovery is sourced from local `codex app-server model/list`
+  - Mirror-backed Codex setups are valid; treat the local CLI config as the source of truth
 - `reasoning_effort`: `low|medium|high|xhigh` (Codex models)
   - Most models support: `low`, `medium`, `high`, `xhigh`
   - `gpt-5.1-codex-mini` only: `medium`, `high`

@@ -204,6 +204,18 @@ class TestExtractButtons:
         texts = {b.text for b in all_buttons}
         assert texts == {"A", "B", "C"}
 
+    def test_commit_request_marker_prefixes_callback_data(self) -> None:
+        from ductor_bot.messenger.telegram.buttons import extract_buttons
+
+        clean, markup = extract_buttons(
+            "Ready to commit.\n<commit-request:abc123>\n[button:Confirm Commit] [button:Cancel]"
+        )
+        assert "commit-request" not in clean
+        assert markup is not None
+        row = markup.inline_keyboard[0]
+        assert row[0].callback_data == "cc:abc123:Confirm Commit"
+        assert row[1].callback_data == "cc:abc123:Cancel"
+
 
 class TestStripButtonSyntax:
     """Test the strip function used by the formatting pipeline."""
@@ -237,6 +249,13 @@ class TestStripButtonSyntax:
 
         text = "No buttons here at all."
         assert strip_button_syntax(text) == text
+
+    def test_commit_request_marker_removed(self) -> None:
+        from ductor_bot.messenger.telegram.buttons import strip_button_syntax
+
+        text = "Ready\n<commit-request:abc123>\n[button:Confirm Commit]"
+        result = strip_button_syntax(text)
+        assert "<commit-request:" not in result
 
     def test_empty_lines_collapsed(self) -> None:
         from ductor_bot.messenger.telegram.buttons import strip_button_syntax

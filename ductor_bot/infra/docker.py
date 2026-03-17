@@ -13,6 +13,7 @@ from shutil import which
 from typing import TYPE_CHECKING, ClassVar
 
 from ductor_bot.config import DockerConfig
+from ductor_bot.infra.deployment import is_compose_deployment, sandbox_container_name
 from ductor_bot.workspace.paths import DuctorPaths
 
 if TYPE_CHECKING:
@@ -137,7 +138,7 @@ class DockerManager:
         async with self._setup_lock:
             return await self._setup_unlocked()
 
-    async def _setup_unlocked(self) -> str | None:
+    async def _setup_unlocked(self) -> str | None:  # noqa: C901, PLR0911, PLR0912
         """Inner setup logic, always called under ``_setup_lock``."""
         if not which("docker"):
             self._status(
@@ -152,6 +153,18 @@ class DockerManager:
             logger.warning("Docker daemon not responding, falling back to host execution")
             return None
         self._status("[green]Docker daemon OK.[/green]")
+
+        if is_compose_deployment():
+            container = sandbox_container_name(fallback=self._config.container_name)
+            if not container:
+                logger.warning("Compose deployment missing sandbox container name")
+                return None
+            if not await self._container_running(container):
+                logger.warning("Compose sandbox container '%s' is not running", container)
+                return None
+            self._status(f"[dim]Using compose sandbox container '{container}'.[/dim]")
+            self._container = container
+            return container
 
         image = self._config.image_name
         if not await self._image_exists(image):
@@ -224,6 +237,10 @@ class DockerManager:
     async def teardown(self) -> None:
         """Stop and remove the container."""
         if not self._container:
+            return
+        if is_compose_deployment():
+            logger.info("Compose deployment active, not tearing down sandbox container")
+            self._container = None
             return
         name = self._container
         self._container = None

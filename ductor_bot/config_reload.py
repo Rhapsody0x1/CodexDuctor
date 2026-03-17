@@ -37,6 +37,8 @@ _HOT_RELOADABLE: frozenset[str] = frozenset(
         "model",
         "provider",
         "reasoning_effort",
+        "codex_service_tier",
+        "codex_context_mode",
         "cli_timeout",
         "max_budget_usd",
         "max_turns",

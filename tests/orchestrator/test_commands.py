@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from unittest.mock import AsyncMock, patch
 
 from ductor_bot.cli.auth import AuthResult, AuthStatus
@@ -37,20 +38,20 @@ async def test_model_direct_switch(orch: Orchestrator) -> None:
     kill_mock = AsyncMock(return_value=0)
     object.__setattr__(orch._process_registry, "kill_all", kill_mock)
     result = await cmd_model(orch, SessionKey(chat_id=1), "/model sonnet")
-    assert "opus" in result.text
+    assert "gpt-5.4" in result.text
     assert "sonnet" in result.text
     assert orch._config.model == "sonnet"
     kill_mock.assert_called_once_with(1)
 
 
 async def test_model_already_set(orch: Orchestrator) -> None:
-    result = await cmd_model(orch, SessionKey(chat_id=1), "/model opus")
+    result = await cmd_model(orch, SessionKey(chat_id=1), "/model gpt-5.4")
     assert "Already running" in result.text
 
 
 async def test_model_provider_change(orch: Orchestrator) -> None:
     object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
-    result = await cmd_model(orch, SessionKey(chat_id=1), "/model o3")
+    result = await cmd_model(orch, SessionKey(chat_id=1), "/model sonnet")
     assert "Provider:" in result.text
 
 
@@ -73,7 +74,7 @@ async def test_model_provider_change_persists_to_config(orch: Orchestrator) -> N
 async def test_model_same_provider_does_not_show_reset(orch: Orchestrator) -> None:
     kill_mock = AsyncMock(return_value=0)
     object.__setattr__(orch._process_registry, "kill_all", kill_mock)
-    result = await cmd_model(orch, SessionKey(chat_id=1), "/model sonnet")
+    result = await cmd_model(orch, SessionKey(chat_id=1), "/model gpt-5.2-codex")
     assert "Session reset" not in result.text
     assert "Provider:" not in result.text
     kill_mock.assert_called_once_with(1)
@@ -86,7 +87,26 @@ async def test_status_no_session(orch: Orchestrator) -> None:
     with patch("ductor_bot.orchestrator.commands.check_all_auth", return_value={}):
         result = await cmd_status(orch, SessionKey(chat_id=1), "/status")
     assert "No active session" in result.text
-    assert "opus" in result.text
+    assert "gpt-5.4" in result.text
+
+
+async def test_status_shows_compose_deployment_details(orch: Orchestrator) -> None:
+    with (
+        patch("ductor_bot.orchestrator.commands.check_all_auth", return_value={}),
+        patch.dict(
+            os.environ,
+            {
+                "DUCTOR_DEPLOYMENT": "compose",
+                "DUCTOR_SANDBOX_CONTAINER": "ductor-sandbox",
+                "DUCTOR_SOURCE_REPO": "/workspace/repo",
+            },
+            clear=False,
+        ),
+    ):
+        result = await cmd_status(orch, SessionKey(chat_id=1), "/status")
+    assert "Deployment: compose" in result.text
+    assert "Sandbox: ductor-sandbox" in result.text
+    assert "Source repo: /workspace/repo" in result.text
 
 
 async def test_status_with_session(orch: Orchestrator) -> None:
@@ -103,7 +123,7 @@ async def test_status_prefers_session_model_over_config(orch: Orchestrator) -> N
     )
     with patch("ductor_bot.orchestrator.commands.check_all_auth", return_value={}):
         result = await cmd_status(orch, SessionKey(chat_id=1), "/status")
-    assert "Model: gpt-5.2-codex (configured: opus)" in result.text
+    assert "Model: gpt-5.2-codex (configured: gpt-5.4)" in result.text
 
 
 # -- cmd_memory --
@@ -206,8 +226,24 @@ async def test_diagnose_shows_effective_runtime_target(orch: Orchestrator) -> No
 
     result = await cmd_diagnose(orch, SessionKey(chat_id=0), "/diagnose")
 
-    assert "Configured: claude / opus" in result.text
-    assert "Effective runtime: claude / opus" in result.text
+    assert "Configured: codex / gpt-5.4" in result.text
+    assert "Effective runtime: codex / gpt-5.4" in result.text
+
+
+async def test_diagnose_shows_compose_details(orch: Orchestrator) -> None:
+    with patch.dict(
+        os.environ,
+        {
+            "DUCTOR_DEPLOYMENT": "compose",
+            "DUCTOR_SANDBOX_CONTAINER": "ductor-sandbox",
+            "DUCTOR_SOURCE_REPO": "/workspace/repo",
+        },
+        clear=False,
+    ):
+        result = await cmd_diagnose(orch, SessionKey(chat_id=0), "/diagnose")
+    assert "Deployment: compose" in result.text
+    assert "Sandbox container: ductor-sandbox" in result.text
+    assert "Source repo: /workspace/repo" in result.text
 
 
 # -- cmd_model (unknown model) --

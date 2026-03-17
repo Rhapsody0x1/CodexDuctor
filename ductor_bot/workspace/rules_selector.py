@@ -73,7 +73,7 @@ class RulesSelector:
             "claude-only" if only Claude
             "codex-only" if only Codex
             "gemini-only" if only Gemini
-            "claude-only" as fallback (no providers authenticated)
+            "codex-only" as fallback (Codex-first default for new installs)
         """
         if self._authenticated_count >= 2:
             return "all-clis"
@@ -81,7 +81,9 @@ class RulesSelector:
             return "codex-only"
         if self._gemini_authenticated:
             return "gemini-only"
-        return "claude-only"
+        if self._claude_authenticated:
+            return "claude-only"
+        return "codex-only"
 
     def discover_template_directories(self) -> list[Path]:
         """Find all directories in _home_defaults/ containing RULES templates.

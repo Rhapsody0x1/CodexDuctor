@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 
 from ductor_bot.infra.atomic_io import atomic_text_save
+from ductor_bot.infra.deployment import is_compose_deployment, source_repo_path
 from ductor_bot.workspace.cron_tasks import ensure_task_rule_files
 from ductor_bot.workspace.paths import DuctorPaths
 from ductor_bot.workspace.rules_selector import RulesSelector
@@ -336,6 +337,16 @@ _HOST_NOTICE = """
 - Ask before touching anything outside `workspace/`.
 """
 
+_SOURCE_REPO_NOTICE = """
+
+### ductor Source Repository
+
+- The shared ductor source repository is mounted at `{repo}`.
+- Only modify this repository when the user explicitly asks you to change ductor itself.
+- After changing the repository, run targeted tests first.
+- If the changes are ready to commit, use `python3 tools/agent_tools/request_repo_commit.py`.
+"""
+
 # ---------------------------------------------------------------------------
 # Transport-specific messenger rules
 # ---------------------------------------------------------------------------
@@ -508,6 +519,9 @@ def inject_runtime_environment(
     env_notice = (
         _DOCKER_NOTICE.format(container=docker_container) if docker_container else _HOST_NOTICE
     )
+    source_repo = source_repo_path()
+    if source_repo is not None and is_compose_deployment():
+        env_notice += _SOURCE_REPO_NOTICE.format(repo=source_repo)
     identity_notice = _build_identity_notice(agent_name, transport)
     transport_notice = _TRANSPORT_RULES.get(transport, _TRANSPORT_TELEGRAM)
 

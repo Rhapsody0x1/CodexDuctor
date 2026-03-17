@@ -99,7 +99,7 @@ async def test_normal_error_preserves_session(orch: Orchestrator) -> None:
 
     result = await normal(orch, SessionKey(chat_id=1), "Hello")
     assert "Session Error" in result.text
-    assert "[opus]" in result.text
+    assert "[gpt-5.4]" in result.text
     assert "/new" in result.text
     assert mock_execute.call_count == 1
     mock_kill.assert_called_once_with(1)
@@ -161,7 +161,7 @@ async def test_normal_sigkill_recovers_once_then_succeeds(orch: Orchestrator) ->
     assert result.text == "Recovered"
     assert mock_execute.call_count == 2
     mock_reset_provider.assert_called_once_with(
-        SessionKey(chat_id=1), provider="claude", model="opus"
+        SessionKey(chat_id=1), provider="codex", model="gpt-5.4"
     )
 
 
@@ -178,7 +178,7 @@ async def test_normal_sigkill_recovers_once_then_asks_user_retry(orch: Orchestra
     assert result.text == "Execution was interrupted. Please send the same request again."
     assert mock_execute.call_count == 2
     mock_reset_provider.assert_called_once_with(
-        SessionKey(chat_id=1), provider="claude", model="opus"
+        SessionKey(chat_id=1), provider="codex", model="gpt-5.4"
     )
 
 
@@ -190,13 +190,13 @@ async def test_normal_does_not_auto_fallback_provider(orch: Orchestrator) -> Non
     await normal(orch, SessionKey(chat_id=1), "Hello")
 
     request = mock_execute.call_args[0][0]
-    assert request.model_override == "opus"
-    assert request.provider_override == "claude"
+    assert request.model_override == "gpt-5.4"
+    assert request.provider_override == "codex"
 
     session = await orch._sessions.get_active(SessionKey(chat_id=1))
     assert session is not None
-    assert session.provider == "claude"
-    assert session.model == "opus"
+    assert session.provider == "codex"
+    assert session.model == "gpt-5.4"
 
 
 async def test_normal_preserves_existing_session_target_on_restart(orch: Orchestrator) -> None:
@@ -312,7 +312,7 @@ async def test_streaming_sigkill_recovers_once_then_succeeds(orch: Orchestrator)
     assert result.text == "Recovered stream"
     assert mock_streaming.call_count == 2
     mock_reset_provider.assert_called_once_with(
-        SessionKey(chat_id=1), provider="claude", model="opus"
+        SessionKey(chat_id=1), provider="codex", model="gpt-5.4"
     )
 
 
@@ -328,7 +328,7 @@ async def test_streaming_error_preserves_session(orch: Orchestrator) -> None:
 
     result = await normal_streaming(orch, SessionKey(chat_id=1), "Hello")
     assert "Session Error" in result.text
-    assert "[opus]" in result.text
+    assert "[gpt-5.4]" in result.text
     mock_kill.assert_called_once_with(1)
 
 

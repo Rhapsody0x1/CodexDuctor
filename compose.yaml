@@ -1,0 +1,43 @@
+services:
+  ductor-sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+    container_name: ductor-sandbox
+    working_dir: /ductor/workspace
+    command: ["sleep", "infinity"]
+    volumes:
+      - .:/workspace/repo
+      - ${HOME}/.ductor:/ductor
+      - ${HOME}/.codex:/home/node/.codex
+      - ${HOME}/.claude:/home/node/.claude
+      - ${HOME}/.gemini:/home/node/.gemini
+    environment:
+      DUCTOR_HOME: /ductor
+      DUCTOR_FRAMEWORK_ROOT: /workspace/repo
+      DUCTOR_SOURCE_REPO: /workspace/repo
+    restart: unless-stopped
+
+  ductor-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    container_name: ductor-app
+    working_dir: /workspace/repo
+    command: ["python", "-m", "ductor_bot"]
+    volumes:
+      - .:/workspace/repo
+      - ${HOME}/.ductor:/ductor
+      - ${HOME}/.codex:/root/.codex
+      - ${HOME}/.claude:/root/.claude
+      - ${HOME}/.gemini:/root/.gemini
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      DUCTOR_DEPLOYMENT: compose
+      DUCTOR_HOME: /ductor
+      DUCTOR_FRAMEWORK_ROOT: /workspace/repo
+      DUCTOR_SOURCE_REPO: /workspace/repo
+      DUCTOR_SANDBOX_CONTAINER: ductor-sandbox
+    depends_on:
+      - ductor-sandbox
+    restart: unless-stopped

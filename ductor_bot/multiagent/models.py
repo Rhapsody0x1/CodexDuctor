@@ -55,6 +55,8 @@ class SubAgentConfig(BaseModel):
     permission_mode: str | None = None
     cli_timeout: float | None = None
     reasoning_effort: str | None = None
+    codex_service_tier: str | None = None
+    codex_context_mode: str | None = None
     file_access: str | None = None
     streaming: StreamingConfig | None = None
     docker: DockerConfig | None = None
@@ -76,7 +78,7 @@ def merge_sub_agent_config(
     Merge: main agent defaults → ``agents.json`` explicit overrides (non-None).
 
     ``switch_model()`` keeps ``agents.json`` up-to-date when the user changes
-    model/provider/reasoning_effort in a sub-agent chat, so no extra config
+    model/provider/reasoning/runtime in a sub-agent chat, so no extra config
     layer is needed.
     """
     base = main.model_dump()

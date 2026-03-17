@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <strong>Claude Code, Codex CLI, and Gemini CLI as your coding assistant — on Telegram.</strong><br>
-  Uses only official CLIs. Nothing spoofed, nothing proxied. Matrix and more via plugin system.
+  <strong>Codex-first chat orchestration for Codex CLI, Claude Code, and Gemini CLI — on Telegram.</strong><br>
+  Uses the official CLIs directly. Matrix and more via plugin system.
 </p>
 
 <p align="center">
@@ -23,9 +23,11 @@
 
 ---
 
-If you want to control Claude Code, Google's Gemini CLI, or OpenAI's Codex CLI via Telegram, build automations, or manage multiple agents easily — ductor is the right tool for you. Additional messengers (Matrix, and more to come) are supported via a modular plugin system.
+If you want to control OpenAI's Codex CLI, Claude Code, or Google's Gemini CLI via Telegram, build automations, or manage multiple agents easily — ductor is the right tool for you. Additional messengers (Matrix, and more to come) are supported via a modular plugin system.
 
-ductor runs on your machine and sends simple console commands as if you were typing them yourself, so you can use your active subscriptions (Claude Max, etc.) directly. No API proxying, no SDK patching, no spoofed headers. Just the official CLIs, executed as subprocesses, with all state kept in plain JSON and Markdown under `~/.ductor/`.
+ductor runs on your machine and sends simple console commands as if you were typing them yourself, so you can use your active subscriptions directly. No SDK patching, no spoofed headers. Just the official CLIs, executed as subprocesses, with all state kept in plain JSON and Markdown under `~/.ductor/`.
+
+New installs default to Codex with `gpt-5.4`. Codex model discovery comes from local `codex app-server model/list`, so mirror-backed Codex setups are supported as long as your local CLI is configured and authenticated.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/PleasePrompto/ductor/main/docs/images/ductor-start.jpeg" alt="ductor /start screen" width="49%" />
@@ -40,6 +42,8 @@ ductor
 ```
 
 The onboarding wizard handles CLI checks, transport setup (Telegram or Matrix), timezone, optional Docker, and optional background service install.
+
+On Telegram, Codex streaming now keeps tool activity visible as compact summaries, with longer command and parameter details folded behind spoilers. Images and tagged files are finalized as native Telegram media instead of leaking raw `<file:...>` tags into the stream.
 
 **Requirements:** Python 3.11+, at least one CLI installed (`claude`, `codex`, or `gemini`), and either:
 
@@ -200,6 +204,7 @@ Main chat:  "Ask codex-agent to write tests for the API"
 - **Heartbeat** — proactive checks in active sessions with cooldown
 - **Config hot-reload** — most settings update without restart
 - **Docker sandbox** — optional sidecar container with configurable host mounts
+- **Compose deployment** — optional `ductor-app` + `ductor-sandbox` dual-container setup
 - **Service manager** — Linux (systemd), macOS (launchd), Windows (Task Scheduler)
 - **Cross-tool skill sync** — shared skills across `~/.claude/`, `~/.codex/`, `~/.gemini/`
 
@@ -332,6 +337,31 @@ ductor api disable      # Disable WebSocket API
 ductor install matrix   # Install Matrix transport extra
 ductor install api      # Install API/PyNaCl extra
 ```
+
+## Compose Deployment
+
+The repository also ships an official two-container compose setup:
+
+- `ductor-app` runs the bot
+- `ductor-sandbox` runs Codex / Claude / Gemini CLIs
+
+Both containers share:
+
+- this source repository at `/workspace/repo`
+- `~/.ductor`
+- provider auth directories such as `~/.codex`
+
+Start it with:
+
+```bash
+docker compose up -d --build
+```
+
+Important behavior in compose mode:
+
+- source-only Python/template changes can be loaded with `/restart`
+- dependency, image, or Dockerfile changes require `docker compose up -d --build`
+- when Codex proposes a ductor source commit, it will ask for confirmation, create a local Git commit as `Codex Bot <codex@local>`, then tell you whether `/restart` is enough
 
 `ductor agents add` currently scaffolds Telegram sub-agents interactively. Matrix
 sub-agents are supported at runtime, but you configure them via `agents.json` or

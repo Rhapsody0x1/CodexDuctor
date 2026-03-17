@@ -50,7 +50,11 @@ class ToolUseEvent(StreamEvent):
 
     tool_name: str = ""
     tool_id: str | None = None
+    phase: str = "started"
     parameters: dict[str, Any] | None = None
+    command_excerpt: str = ""
+    path_targets: list[str] = Field(default_factory=list)
+    raw_item_type: str = ""
 
 
 class ToolResultEvent(StreamEvent):

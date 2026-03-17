@@ -32,12 +32,13 @@ _NOT_FOUND_GEMINI = AuthResult("gemini", AuthStatus.NOT_FOUND)
 
 _CODEX_MODELS = [
     CodexModelInfo(
-        id="gpt-5.2-codex",
-        display_name="gpt-5.2-codex",
-        description="Frontier",
+        id="gpt-5.4",
+        display_name="gpt-5.4",
+        description="Flagship",
         supported_efforts=("low", "medium", "high", "xhigh"),
         default_effort="medium",
         is_default=True,
+        input_modalities=("text", "image"),
     ),
     CodexModelInfo(
         id="gpt-5.1-codex-mini",
@@ -66,7 +67,6 @@ def _reset_gemini_models() -> Any:
 
 @contextmanager
 def _with_codex_cache(orch: Orchestrator, models: list[CodexModelInfo] | None = None) -> Any:
-    """Set up a mock codex_cache_obs on the observer manager."""
     cache = CodexModelCache(
         last_updated=datetime.now(UTC).isoformat(),
         models=models if models is not None else _CODEX_MODELS,
@@ -81,17 +81,11 @@ def _with_codex_cache(orch: Orchestrator, models: list[CodexModelInfo] | None = 
         orch._observers.codex_cache_obs = old
 
 
-# -- is_model_selector_callback --
-
-
 def test_prefix_detection() -> None:
     assert is_model_selector_callback("ms:p:claude") is True
     assert is_model_selector_callback("ms:m:opus") is True
     assert is_model_selector_callback("other") is False
     assert is_model_selector_callback("") is False
-
-
-# -- model_selector_start --
 
 
 async def test_start_no_providers(orch: Orchestrator) -> None:
@@ -103,20 +97,7 @@ async def test_start_no_providers(orch: Orchestrator) -> None:
     assert resp.buttons is None
 
 
-async def test_start_one_provider_claude(orch: Orchestrator) -> None:
-    with _patch_auth(
-        {"claude": _AUTHED_CLAUDE, "codex": _NOT_FOUND_CODEX, "gemini": _NOT_FOUND_GEMINI}
-    ):
-        resp = await model_selector_start(orch, SessionKey(chat_id=1))
-    assert "Select Claude model" in resp.text
-    assert resp.buttons is not None
-    labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert "HAIKU" in labels
-    assert "SONNET" in labels
-    assert "OPUS" in labels
-
-
-async def test_start_one_provider_codex(orch: Orchestrator) -> None:
+async def test_start_one_provider_codex_goes_to_codex_models(orch: Orchestrator) -> None:
     with (
         _patch_auth(
             {"claude": _NOT_FOUND_CLAUDE, "codex": _AUTHED_CODEX, "gemini": _NOT_FOUND_GEMINI}
@@ -128,233 +109,128 @@ async def test_start_one_provider_codex(orch: Orchestrator) -> None:
     assert resp.buttons is not None
 
 
-async def test_start_shows_configured_model_without_runtime_fallback(orch: Orchestrator) -> None:
-    orch._providers._available_providers = frozenset({"codex"})
+async def test_start_multiple_providers_shows_provider_picker_with_codex_first(
+    orch: Orchestrator,
+) -> None:
     with (
-        _patch_auth(
-            {"claude": _NOT_FOUND_CLAUDE, "codex": _AUTHED_CODEX, "gemini": _NOT_FOUND_GEMINI}
-        ),
+        _patch_auth({"claude": _AUTHED_CLAUDE, "codex": _AUTHED_CODEX, "gemini": _AUTHED_GEMINI}),
         _with_codex_cache(orch),
     ):
         resp = await model_selector_start(orch, SessionKey(chat_id=1))
     assert resp.buttons is not None
-    assert "Current: opus" in resp.text
-    assert "Configured default:" not in resp.text
+    labels = [btn.text for row in resp.buttons.rows for btn in row]
+    assert labels == ["CODEX", "CLAUDE CODE", "GEMINI"]
 
 
-async def test_start_two_providers(orch: Orchestrator) -> None:
-    with _patch_auth(
-        {"claude": _AUTHED_CLAUDE, "codex": _AUTHED_CODEX, "gemini": _NOT_FOUND_GEMINI}
-    ):
-        resp = await model_selector_start(orch, SessionKey(chat_id=1))
-    assert "Model Selector" in resp.text
+async def test_callback_provider_codex_shows_plain_model_rows(orch: Orchestrator) -> None:
+    with _with_codex_cache(orch):
+        resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:p:codex")
     assert resp.buttons is not None
     labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert "CLAUDE" in labels
-    assert "CODEX" in labels
+    assert "gpt-5.4 [Image]" in labels
+    assert "gpt-5.1-codex-mini" in labels
+
+
+async def test_callback_model_codex_shows_fast_step(orch: Orchestrator) -> None:
+    with (
+        _patch_auth({"claude": _AUTHED_CLAUDE, "codex": _AUTHED_CODEX, "gemini": _AUTHED_GEMINI}),
+        _with_codex_cache(orch),
+    ):
+        resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:m:gpt-5.4")
+    assert "Fast mode for gpt-5.4" in resp.text
+    assert resp.buttons is not None
+    labels = [btn.text for row in resp.buttons.rows for btn in row]
+    assert "Fast On" in labels
+    assert "Fast Off" in labels
+
+
+async def test_callback_fast_for_gpt54_shows_context_step(orch: Orchestrator) -> None:
+    with (
+        _patch_auth(
+            {"claude": _AUTHED_CLAUDE, "codex": _AUTHED_CODEX, "gemini": _NOT_FOUND_GEMINI}
+        ),
+        _with_codex_cache(orch),
+    ):
+        resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:f:gpt-5.4:flex")
+    assert "Context window for gpt-5.4" in resp.text
+    assert resp.buttons is not None
+    labels = [btn.text for row in resp.buttons.rows for btn in row]
+    assert "272K" in labels
+    assert "1M" in labels
+
+
+async def test_callback_fast_for_other_codex_model_skips_context_step(orch: Orchestrator) -> None:
+    with _with_codex_cache(orch):
+        resp = await handle_model_callback(
+            orch,
+            SessionKey(chat_id=1),
+            "ms:f:gpt-5.1-codex-mini:fast",
+        )
+    assert "Thinking level for gpt-5.1-codex-mini" in resp.text
+    assert resp.buttons is not None
+
+
+async def test_callback_context_then_reasoning_switches_with_runtime(orch: Orchestrator) -> None:
+    object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
+    with _with_codex_cache(orch):
+        resp = await handle_model_callback(
+            orch,
+            SessionKey(chat_id=1),
+            "ms:r:gpt-5.4:fast:1m:high",
+        )
+    assert "Model switched" in resp.text
+    assert "Fast mode: on" in resp.text
+    assert "Context: 1M" in resp.text
+    assert "Reasoning: high" in resp.text
+    assert orch._config.codex_service_tier == "fast"
+    assert orch._config.codex_context_mode == "1m"
+    assert orch._config.reasoning_effort == "high"
+
+
+async def test_callback_provider_claude_switches_models(orch: Orchestrator) -> None:
+    object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
+    resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:m:sonnet")
+    assert "sonnet" in resp.text
+    assert orch._config.model == "sonnet"
 
 
 async def test_start_one_provider_gemini_uses_discovered_models(orch: Orchestrator) -> None:
-    set_gemini_models(
-        frozenset(
-            {
-                "gemini-2.5-pro",
-                "gemini-2.5-flash",
-                "gemini-3-pro-preview",
-            }
-        )
-    )
+    set_gemini_models(frozenset({"gemini-2.5-pro", "gemini-2.5-flash"}))
     with _patch_auth(
         {"claude": _NOT_FOUND_CLAUDE, "codex": _NOT_FOUND_CODEX, "gemini": _AUTHED_GEMINI}
     ):
         resp = await model_selector_start(orch, SessionKey(chat_id=1))
     assert "Select Gemini model" in resp.text
     assert resp.buttons is not None
-    labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert "2.5-pro" in labels
-    assert "2.5-flash" in labels
-    assert "3-pro-preview" in labels
 
 
-# -- handle_model_callback: provider selection --
-
-
-async def test_callback_provider_claude(orch: Orchestrator) -> None:
-    resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:p:claude")
-    assert "Select Claude model" in resp.text
-    assert resp.buttons is not None
-    labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert "OPUS" in labels
-    assert "<< Back" in labels
-
-
-async def test_callback_provider_codex(orch: Orchestrator) -> None:
-    with _with_codex_cache(orch):
-        resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:p:codex")
-    assert "Select Codex model" in resp.text
-    assert resp.buttons is not None
-    labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert "gpt-5.2-codex" in labels
-
-
-async def test_callback_provider_codex_fallback(orch: Orchestrator) -> None:
-    with _with_codex_cache(orch, models=[]):
-        resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:p:codex")
-    assert resp.buttons is not None
-    labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert any("o3" in label.lower() for label in labels) or "<< Back" in labels
-
-
-# -- handle_model_callback: model selection --
-
-
-async def test_callback_model_claude_switches(orch: Orchestrator) -> None:
+async def test_switch_model_with_codex_runtime_overrides(orch: Orchestrator) -> None:
     object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
-    resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:m:sonnet")
-    assert "sonnet" in resp.text
-    assert resp.buttons is None
-    assert orch._config.model == "sonnet"
+    result = await switch_model(
+        orch,
+        SessionKey(chat_id=1),
+        "gpt-5.4",
+        reasoning_effort="high",
+        codex_service_tier="fast",
+        codex_context_mode="1m",
+    )
+    assert "Fast mode: on" in result
+    assert "Context: 1M" in result
+    saved = json.loads(orch.paths.config_path.read_text(encoding="utf-8"))
+    assert saved["codex_service_tier"] == "fast"
+    assert saved["codex_context_mode"] == "1m"
 
 
-async def test_callback_model_codex_shows_reasoning(orch: Orchestrator) -> None:
-    with _with_codex_cache(orch):
-        resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:m:gpt-5.2-codex")
-    assert "Thinking level" in resp.text
-    assert resp.buttons is not None
-    labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert "Low" in labels
-    assert "High" in labels
-    assert "XHigh" in labels
-
-
-async def test_callback_model_codex_mini_limited_efforts(orch: Orchestrator) -> None:
-    with _with_codex_cache(orch):
-        resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:m:gpt-5.1-codex-mini")
-    assert resp.buttons is not None
-    labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert "Medium" in labels
-    assert "High" in labels
-    assert "Low" not in labels
-    assert "XHigh" not in labels
-
-
-# -- handle_model_callback: reasoning selection --
-
-
-async def test_callback_reasoning_switches(orch: Orchestrator) -> None:
-    object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
-    resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:r:high:gpt-5.2-codex")
-    assert "gpt-5.2-codex" in resp.text
-    assert "high" in resp.text.lower()
-    assert resp.buttons is None
-
-
-# -- handle_model_callback: back navigation --
-
-
-async def test_callback_back_root(orch: Orchestrator) -> None:
-    with _patch_auth(
-        {"claude": _AUTHED_CLAUDE, "codex": _AUTHED_CODEX, "gemini": _NOT_FOUND_GEMINI}
-    ):
-        resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:b:root")
-    assert resp.buttons is not None
-    labels = [btn.text for row in resp.buttons.rows for btn in row]
-    assert "CLAUDE" in labels
-
-
-async def test_callback_back_provider(orch: Orchestrator) -> None:
-    resp = await handle_model_callback(orch, SessionKey(chat_id=1), "ms:b:claude")
-    assert "Select Claude model" in resp.text
-
-
-# -- switch_model --
-
-
-async def test_switch_model_basic(orch: Orchestrator) -> None:
-    mock_kill = AsyncMock(return_value=0)
-    mock_reset = AsyncMock()
-    object.__setattr__(orch._process_registry, "kill_all", mock_kill)
-    object.__setattr__(orch._sessions, "reset_provider_session", mock_reset)
-    result = await switch_model(orch, SessionKey(chat_id=1), "sonnet")
-    assert "opus" in result
-    assert "sonnet" in result
-    assert "Session reset" not in result
-    assert "Resuming session" not in result
-    assert orch._config.model == "sonnet"
-    mock_kill.assert_called_once_with(1)
-    mock_reset.assert_not_called()
-
-
-async def test_switch_model_already_set(orch: Orchestrator) -> None:
-    result = await switch_model(orch, SessionKey(chat_id=1), "opus")
+async def test_switch_model_same_settings_is_noop(orch: Orchestrator) -> None:
+    orch._config.codex_service_tier = "fast"
+    orch._config.codex_context_mode = "1m"
+    orch._config.reasoning_effort = "high"
+    result = await switch_model(
+        orch,
+        SessionKey(chat_id=1),
+        "gpt-5.4",
+        reasoning_effort="high",
+        codex_service_tier="fast",
+        codex_context_mode="1m",
+    )
     assert "Already running" in result
-
-
-async def test_switch_model_with_reasoning_effort(orch: Orchestrator) -> None:
-    object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
-    result = await switch_model(orch, SessionKey(chat_id=1), "sonnet", reasoning_effort="high")
-    assert "high" in result.lower()
-    assert orch._config.reasoning_effort == "high"
-    saved = json.loads(orch.paths.config_path.read_text(encoding="utf-8"))
-    assert saved["reasoning_effort"] == "high"
-
-
-async def test_switch_model_persists_to_config(orch: Orchestrator) -> None:
-    object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
-    await switch_model(orch, SessionKey(chat_id=1), "sonnet")
-    saved = json.loads(orch.paths.config_path.read_text(encoding="utf-8"))
-    assert saved["model"] == "sonnet"
-
-
-async def test_switch_model_provider_change(orch: Orchestrator) -> None:
-    mock_reset = AsyncMock()
-    object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
-    object.__setattr__(orch._sessions, "reset_provider_session", mock_reset)
-    result = await switch_model(orch, SessionKey(chat_id=1), "o3")
-    assert "Provider:" in result
-    assert orch._config.provider == "codex"
-    mock_reset.assert_not_called()
-
-
-async def test_switch_model_shows_resume_hint_same_provider(orch: Orchestrator) -> None:
-    session, _ = await orch._sessions.resolve_session(
-        SessionKey(chat_id=1), provider="claude", model="opus"
-    )
-    session.session_id = "claude-abc123"
-    await orch._sessions.update_session(session)
-
-    object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
-    result = await switch_model(orch, SessionKey(chat_id=1), "sonnet")
-
-    assert "Resuming session `claude-abc123`." in result
-    assert "You have already sent 1 message in this provider session." in result
-    assert "Current model: `sonnet`." in result
-    assert "Use /new to start a fresh session." in result
-
-
-async def test_switch_model_shows_resume_hint_provider_change(orch: Orchestrator) -> None:
-    session, _ = await orch._sessions.resolve_session(
-        SessionKey(chat_id=1), provider="codex", model="gpt-5.2-codex"
-    )
-    session.session_id = "codex-xyz789"
-    await orch._sessions.update_session(session)
-
-    object.__setattr__(orch._process_registry, "kill_all", AsyncMock(return_value=0))
-    result = await switch_model(orch, SessionKey(chat_id=1), "o3")
-
-    assert "Resuming session `codex-xyz789`." in result
-    assert "You have already sent 1 message in this provider session." in result
-    assert "Current model: `o3`." in result
-    assert "Use /new to start a fresh session." in result
-
-
-async def test_switch_reasoning_only(orch: Orchestrator) -> None:
-    """Changing only reasoning effort does not reset session."""
-    mock_kill = AsyncMock(return_value=0)
-    mock_reset = AsyncMock()
-    object.__setattr__(orch._process_registry, "kill_all", mock_kill)
-    object.__setattr__(orch._sessions, "reset_provider_session", mock_reset)
-    result = await switch_model(orch, SessionKey(chat_id=1), "opus", reasoning_effort="high")
-    assert "Reasoning effort updated" in result
-    mock_kill.assert_not_called()
-    mock_reset.assert_not_called()

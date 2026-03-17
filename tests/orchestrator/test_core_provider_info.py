@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from ductor_bot.cli.codex_profile import CodexRuntimeProfile
 from ductor_bot.config import AgentConfig, reset_gemini_models, set_gemini_models
 from ductor_bot.orchestrator.providers import ProviderManager
 
@@ -66,11 +67,59 @@ class TestBuildProviderInfo:
     def test_codex_with_cache(self) -> None:
         model1 = MagicMock()
         model1.id = "o3-mini"
+        model1.display_name = "o3-mini"
+        model1.description = "Fast model"
+        model1.supports_personality = False
+        model1.default_effort = "medium"
+        model1.upgrade = None
+        model1.input_modalities = ("text",)
         model2 = MagicMock()
-        model2.id = "o4-mini"
+        model2.id = "gpt-5.4"
+        model2.display_name = "gpt-5.4"
+        model2.description = "Flagship"
+        model2.supports_personality = True
+        model2.default_effort = "high"
+        model2.upgrade = "recommended"
+        model2.input_modalities = ("text", "image")
         pm, obs = _make_provider_manager(frozenset({"codex"}), codex_models=[model1, model2])
-        info = pm.build_provider_info(obs)
-        assert info[0]["models"] == ["o3-mini", "o4-mini"]
+        with patch(
+            "ductor_bot.orchestrator.providers.read_codex_runtime_profile",
+            return_value=CodexRuntimeProfile(
+                configured_model="gpt-5.4",
+                service_tier="fast",
+                model_provider="mirror",
+            ),
+        ):
+            info = pm.build_provider_info(obs)
+        assert info[0]["models"] == ["o3-mini", "gpt-5.4"]
+        assert info[0]["badges"] == []
+        assert info[0]["runtime"] == {
+            "fast_mode": True,
+            "service_tier": "fast",
+            "context_mode": "standard",
+            "context_label": "272K",
+            "model_provider": "mirror",
+        }
+        assert info[0]["model_details"] == [
+            {
+                "id": "o3-mini",
+                "display_name": "o3-mini",
+                "description": "Fast model",
+                "badges": [],
+                "supports_personality": False,
+                "default_reasoning_effort": "medium",
+                "upgrade": None,
+            },
+            {
+                "id": "gpt-5.4",
+                "display_name": "gpt-5.4",
+                "description": "Flagship",
+                "badges": ["Image"],
+                "supports_personality": True,
+                "default_reasoning_effort": "high",
+                "upgrade": "recommended",
+            },
+        ]
 
     def test_codex_without_cache(self) -> None:
         pm, obs = _make_provider_manager(frozenset({"codex"}))

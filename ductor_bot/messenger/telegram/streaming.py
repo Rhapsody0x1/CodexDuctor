@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
 
+from ductor_bot.cli.stream_events import ToolUseEvent
 from ductor_bot.messenger.telegram.buttons import extract_buttons
 from ductor_bot.messenger.telegram.formatting import (
     TELEGRAM_MSG_LIMIT,
@@ -39,9 +40,9 @@ class StreamEditorProtocol(Protocol):
     @property
     def has_content(self) -> bool: ...
     async def append_text(self, text: str) -> None: ...
-    async def append_tool(self, tool_name: str) -> None: ...
+    async def append_tool(self, tool: str | ToolUseEvent) -> None: ...
     async def append_system(self, text: str) -> None: ...
-    async def finalize(self, full_text: str) -> None: ...
+    async def finalize(self, full_text: str, *, final_visible_text: str | None = None) -> None: ...
 
 
 class StreamEditor:
@@ -84,9 +85,9 @@ class StreamEditor:
         for chunk in chunks:
             await self._send(chunk, raw_fallback=text)
 
-    async def append_tool(self, tool_name: str) -> None:
+    async def append_tool(self, tool: str | ToolUseEvent) -> None:
         """Send a tool indicator as a new message."""
-        indicator = f"<b>[TOOL: {html.escape(tool_name)}]</b>"
+        indicator = _render_tool_html(tool)
         await self._send(indicator)
 
     async def append_system(self, text: str) -> None:
@@ -94,7 +95,7 @@ class StreamEditor:
         indicator = f"<i>[{html.escape(text)}]</i>"
         await self._send(indicator)
 
-    async def finalize(self, full_text: str) -> None:
+    async def finalize(self, full_text: str, *, final_visible_text: str | None = None) -> None:
         """Attach button keyboard to the last sent message, if any."""
         if self._last_msg is None:
             return
@@ -166,3 +167,12 @@ def create_stream_editor(
         cfg=c,
         thread_id=thread_id,
     )
+
+
+def _tool_label(tool: str | ToolUseEvent) -> str:
+    return tool.tool_name if isinstance(tool, ToolUseEvent) else tool
+
+
+def _render_tool_html(tool: str | ToolUseEvent) -> str:
+    label = html.escape(_tool_label(tool))
+    return f"<b>[TOOL: {label}]</b>"

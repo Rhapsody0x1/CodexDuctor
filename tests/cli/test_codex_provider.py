@@ -227,6 +227,32 @@ class TestBuildCommand:
         idx = cmd.index("--instructions")
         assert cmd[idx + 1] == "/path/to/instructions.md"
 
+    def test_codex_service_tier_fast_override(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        cli = _make_cli(monkeypatch, codex_service_tier="fast")
+        cmd = cli._build_command("hello")
+        assert "service_tier=fast" in cmd
+
+    def test_codex_service_tier_flex_override(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        cli = _make_cli(monkeypatch, codex_service_tier="flex")
+        cmd = cli._build_command("hello")
+        assert "service_tier=flex" in cmd
+
+    def test_codex_one_m_context_override(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        cli = _make_cli(monkeypatch, codex_context_mode="1m")
+        cmd = cli._build_command("hello")
+        assert "model_context_window=1000000" in cmd
+        assert "model_auto_compact_token_limit=900000" in cmd
+
+    def test_compose_source_repo_is_added_as_writable_dir(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cli = _make_cli(monkeypatch)
+        monkeypatch.setenv("DUCTOR_SOURCE_REPO", "/workspace/repo")
+        cmd = cli._build_command("hello")
+        assert "--add-dir" in cmd
+        idx = cmd.index("--add-dir")
+        assert cmd[idx + 1] == "/workspace/repo"
+
     def test_no_instructions_omits_flag(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cli = _make_cli(monkeypatch, instructions=None)
         cmd = cli._build_command("hello")

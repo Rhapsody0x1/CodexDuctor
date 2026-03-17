@@ -43,6 +43,7 @@ from aiohttp import BodyPartReader, WSMsgType, web
 
 from ductor_bot.api.crypto import E2ESession
 from ductor_bot.bus.lock_pool import LockPool
+from ductor_bot.cli.stream_events import ToolUseEvent
 from ductor_bot.files.prompt import MediaInfo, build_media_prompt
 from ductor_bot.files.storage import prepare_destination, sanitize_filename
 from ductor_bot.files.tags import (
@@ -133,10 +134,11 @@ class _StreamCallbacks:
         if not await self.channel.send({"type": "text_delta", "data": delta}):
             self.disconnected = True
 
-    async def on_tool(self, name: str) -> None:
+    async def on_tool(self, event: ToolUseEvent | str) -> None:
         if self.disconnected:
             return
-        if not await self.channel.send({"type": "tool_activity", "data": name}):
+        label = event.tool_name if isinstance(event, ToolUseEvent) else event
+        if not await self.channel.send({"type": "tool_activity", "data": label}):
             self.disconnected = True
 
     async def on_system(self, label: str | None) -> None:

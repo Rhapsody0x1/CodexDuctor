@@ -41,6 +41,63 @@ class TestDockerManager:
             result = await mgr.setup()
         assert result is None
 
+    async def test_compose_setup_reuses_running_sandbox(
+        self,
+        docker_config: DockerConfig,
+        docker_paths: DuctorPaths,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from ductor_bot.infra.docker import DockerManager
+
+        monkeypatch.setenv("DUCTOR_DEPLOYMENT", "compose")
+        monkeypatch.setenv("DUCTOR_SANDBOX_CONTAINER", "compose-sandbox")
+        mgr = DockerManager(docker_config, docker_paths)
+
+        async def mock_exec(*args: str, **_kwargs: object) -> tuple[int, str]:
+            cmd = " ".join(args)
+            if "docker info" in cmd:
+                return 0, "ok"
+            if "container inspect" in cmd:
+                return 0, "true"
+            return 0, ""
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/docker"),
+            patch.object(mgr, "_exec", side_effect=mock_exec),
+        ):
+            result = await mgr.setup()
+        assert result == "compose-sandbox"
+
+    async def test_compose_setup_does_not_attempt_build_or_run(
+        self,
+        docker_config: DockerConfig,
+        docker_paths: DuctorPaths,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from ductor_bot.infra.docker import DockerManager
+
+        monkeypatch.setenv("DUCTOR_DEPLOYMENT", "compose")
+        monkeypatch.setenv("DUCTOR_SANDBOX_CONTAINER", "compose-sandbox")
+        mgr = DockerManager(docker_config, docker_paths)
+        exec_calls: list[str] = []
+
+        async def mock_exec(*args: str, **_kwargs: object) -> tuple[int, str]:
+            exec_calls.append(" ".join(args))
+            cmd = " ".join(args)
+            if "docker info" in cmd:
+                return 0, "ok"
+            if "container inspect" in cmd:
+                return 0, "true"
+            return 0, ""
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/docker"),
+            patch.object(mgr, "_exec", side_effect=mock_exec),
+        ):
+            await mgr.setup()
+        assert not any("docker build" in call for call in exec_calls)
+        assert not any("docker run" in call for call in exec_calls)
+
     def test_init_handles_missing_stderr_for_pythonw(
         self,
         docker_config: DockerConfig,

@@ -6,8 +6,11 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 from dataclasses import dataclass
+from pathlib import Path
 from shutil import which
+from typing import Any
 
 from ductor_bot.infra.platform import CREATION_FLAGS as _CREATION_FLAGS
 
@@ -42,9 +45,34 @@ class CodexModelInfo:
     supported_efforts: tuple[str, ...]
     default_effort: str
     is_default: bool
+    input_modalities: tuple[str, ...] = ()
+    supports_personality: bool = False
+    upgrade: str | None = None
+    upgrade_info: dict[str, Any] | None = None
 
 
 DISCOVERY_TIMEOUT = 30.0
+_MACOS_CODEX_RESOURCE_DIR = Path("/Applications/Codex.app/Contents/Resources")
+
+
+def _discovery_env() -> dict[str, str]:
+    """Build subprocess env for ``codex app-server`` discovery.
+
+    On macOS, detached/background processes may have a stripped ``PATH`` that
+    omits the Codex app resources directory. In that case ``codex app-server
+    model/list`` can fall back to a legacy 3-model set even though the same CLI
+    returns the modern GPT-5.x list in an interactive shell. Prepending the app
+    resources path restores the current model list while remaining harmless when
+    the app is not installed.
+    """
+    env = dict(os.environ)
+    if _MACOS_CODEX_RESOURCE_DIR.is_dir():
+        existing = env.get("PATH", "")
+        resource = str(_MACOS_CODEX_RESOURCE_DIR)
+        parts = [part for part in existing.split(os.pathsep) if part]
+        if resource not in parts:
+            env["PATH"] = os.pathsep.join([resource, *parts]) if parts else resource
+    return env
 
 
 async def discover_codex_models(*, deadline: float = DISCOVERY_TIMEOUT) -> list[CodexModelInfo]:
@@ -68,6 +96,7 @@ async def discover_codex_models(*, deadline: float = DISCOVERY_TIMEOUT) -> list[
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
+            env=_discovery_env(),
             creationflags=_CREATION_FLAGS,
         )
         if process.stdin is None or process.stdout is None:
@@ -139,6 +168,12 @@ def _parse_model(entry: dict[str, object]) -> CodexModelInfo:
         for e in (efforts_raw if isinstance(efforts_raw, list) else [])
         if isinstance(e, dict) and "reasoningEffort" in e
     )
+    input_modalities = tuple(
+        str(modality)
+        for modality in (entry.get("inputModalities") or [])
+        if isinstance(modality, str)
+    )
+    upgrade_info = entry.get("upgradeInfo")
     return CodexModelInfo(
         id=str(entry.get("id", "")),
         display_name=str(entry.get("displayName", "")),
@@ -146,4 +181,8 @@ def _parse_model(entry: dict[str, object]) -> CodexModelInfo:
         supported_efforts=efforts or ("medium",),
         default_effort=str(entry.get("defaultReasoningEffort", "medium")),
         is_default=bool(entry.get("isDefault", False)),
+        input_modalities=input_modalities,
+        supports_personality=bool(entry.get("supportsPersonality", False)),
+        upgrade=str(entry.get("upgrade", "") or "") or None,
+        upgrade_info=upgrade_info if isinstance(upgrade_info, dict) else None,
     )

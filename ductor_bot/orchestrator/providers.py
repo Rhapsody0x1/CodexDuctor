@@ -6,6 +6,9 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from ductor_bot.cli.codex_capabilities import codex_model_badges
+from ductor_bot.cli.codex_profile import read_codex_runtime_profile
+from ductor_bot.cli.codex_runtime import resolve_codex_runtime_selection
 from ductor_bot.config import (
     _GEMINI_ALIASES,
     CLAUDE_MODELS,
@@ -181,9 +184,11 @@ class ProviderManager:
             "codex": ("Codex", "#10B981"),
         }
         providers: list[dict[str, object]] = []
+        profile = read_codex_runtime_profile()
         for pid in sorted(self._available_providers):
             name, color = provider_meta.get(pid, (pid.title(), "#A1A1AA"))
             models: list[str]
+            model_details: list[dict[str, object]] = []
             if pid == "claude":
                 models = sorted(CLAUDE_MODELS)
             elif pid == "gemini":
@@ -192,7 +197,36 @@ class ProviderManager:
             elif pid == "codex":
                 cache = codex_cache_obs.get_cache() if codex_cache_obs else None
                 models = [m.id for m in cache.models] if cache and cache.models else []
+                runtime = resolve_codex_runtime_selection(
+                    service_tier_pref=self._config.codex_service_tier,
+                    context_mode_pref=self._config.codex_context_mode,
+                    profile=profile,
+                )
+                if cache and cache.models:
+                    model_details = [
+                        {
+                            "id": m.id,
+                            "display_name": m.display_name,
+                            "description": m.description,
+                            "badges": list(codex_model_badges(m)),
+                            "supports_personality": m.supports_personality,
+                            "default_reasoning_effort": m.default_effort,
+                            "upgrade": m.upgrade,
+                        }
+                        for m in cache.models
+                    ]
             else:
                 models = []
-            providers.append({"id": pid, "name": name, "color": color, "models": models})
+            provider_info = {"id": pid, "name": name, "color": color, "models": models}
+            if pid == "codex":
+                provider_info["badges"] = []
+                provider_info["runtime"] = {
+                    "fast_mode": runtime.fast_mode,
+                    "service_tier": runtime.service_tier,
+                    "context_mode": runtime.context_mode,
+                    "context_label": runtime.context_label,
+                    "model_provider": runtime.model_provider,
+                }
+                provider_info["model_details"] = model_details
+            providers.append(provider_info)
         return providers

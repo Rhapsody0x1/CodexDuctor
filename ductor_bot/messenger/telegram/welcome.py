@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from ductor_bot.cli.codex_profile import read_codex_runtime_profile
+from ductor_bot.cli.codex_runtime import codex_runtime_lines
 from ductor_bot.text.response_format import SEP
 
 if TYPE_CHECKING:
@@ -52,7 +54,7 @@ def build_welcome_text(
     return (
         f"**Welcome to ductor.dev{name}!**\n\n"
         "Deploy from your pocket. Automate from your couch.\n"
-        "Claude Code, Codex & Gemini -- straight from Telegram.\n\n"
+        "Codex-first orchestration for Telegram, with Claude Code and Gemini compatibility.\n\n"
         f"{SEP}\n\n"
         f"{auth_block}\n\n"
         f"{SEP}\n\n"
@@ -112,4 +114,15 @@ def _build_auth_block(auth_results: dict[str, AuthResult], config: AgentConfig) 
 
     auth_line = " + ".join(providers) + " authenticated."
     model_name = config.model.capitalize() if config.provider == "claude" else config.model
-    return f"{auth_line}\nModel: **{model_name}**"
+    detail_lines = [f"Model: **{model_name}**"]
+    if config.provider == "codex":
+        profile = read_codex_runtime_profile()
+        for line in codex_runtime_lines(
+            reasoning_effort=config.reasoning_effort,
+            service_tier_pref=config.codex_service_tier,
+            context_mode_pref=config.codex_context_mode,
+            profile=profile,
+        ):
+            label, value = line.split(": ", 1)
+            detail_lines.append(f"{label}: **{value}**")
+    return f"{auth_line}\n" + "\n".join(detail_lines)

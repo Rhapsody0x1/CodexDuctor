@@ -8,10 +8,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ductor_bot.cli.coalescer import CoalesceConfig, StreamCoalescer
+from ductor_bot.cli.stream_events import ToolUseEvent
+from ductor_bot.files.tags import FileTagStreamSanitizer
 from ductor_bot.messenger.telegram.sender import (
     SendRichOpts,
+    _has_file_parts,
+    _split_rich_parts,
     send_files_from_text,
     send_rich,
+    send_rich_parts,
 )
 from ductor_bot.messenger.telegram.streaming import create_stream_editor
 from ductor_bot.messenger.telegram.typing import TypingContext
@@ -97,13 +102,16 @@ async def run_streaming_message(
         ),
         on_flush=editor.append_text,
     )
+    tag_sanitizer = FileTagStreamSanitizer()
 
     async def on_text(delta: str) -> None:
-        await coalescer.feed(delta)
+        clean = tag_sanitizer.feed(delta)
+        if clean:
+            await coalescer.feed(clean)
 
-    async def on_tool(tool_name: str) -> None:
+    async def on_tool(tool: ToolUseEvent) -> None:
         await coalescer.flush(force=True)
-        await editor.append_tool(tool_name)
+        await editor.append_tool(tool)
 
     async def on_system(status: str | None) -> None:
         system_map: dict[str, str] = {
@@ -130,7 +138,19 @@ async def run_streaming_message(
 
     await coalescer.flush(force=True)
     coalescer.stop()
-    await editor.finalize(result.text)
+    rich_parts, _ = _split_rich_parts(result.text)
+    first_part = rich_parts[0] if rich_parts else None
+    interleave_followups = bool(
+        editor.has_content
+        and _has_file_parts(rich_parts)
+        and first_part is not None
+        and first_part.kind == "text"
+    )
+
+    await editor.finalize(
+        result.text,
+        final_visible_text=first_part.text if interleave_followups else None,
+    )
 
     logger.info(
         "Streaming flow completed fallback=%s content=%s",
@@ -148,6 +168,14 @@ async def run_streaming_message(
                 allowed_roots=dispatch.allowed_roots,
                 thread_id=dispatch.thread_id,
             ),
+        )
+    elif interleave_followups:
+        await send_rich_parts(
+            dispatch.bot,
+            dispatch.key.chat_id,
+            rich_parts[1:],
+            allowed_roots=dispatch.allowed_roots,
+            thread_id=dispatch.thread_id,
         )
     else:
         await send_files_from_text(

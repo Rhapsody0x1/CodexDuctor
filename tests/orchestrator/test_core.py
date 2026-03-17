@@ -488,7 +488,11 @@ async def test_reset_active_provider_session_delegates(orch: Orchestrator) -> No
     mock_reset = AsyncMock()
     object.__setattr__(orch._sessions, "reset_provider_session", mock_reset)
     await orch.reset_active_provider_session(SessionKey(chat_id=42))
-    mock_reset.assert_awaited_once_with(SessionKey(chat_id=42), provider="claude", model="opus")
+    mock_reset.assert_awaited_once_with(
+        SessionKey(chat_id=42),
+        provider="codex",
+        model="gpt-5.4",
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import PureWindowsPath
+from unittest.mock import patch
 
 from ductor_bot.cli.base import CLIConfig, docker_wrap
 
@@ -94,6 +96,14 @@ def test_docker_wrap_extra_env() -> None:
     result_cmd, _ = docker_wrap(cmd, cfg, extra_env={"FOO": "bar"})
     assert "-e" in result_cmd
     assert "FOO=bar" in result_cmd
+
+
+def test_docker_wrap_injects_source_repo_env() -> None:
+    cmd = ["codex", "exec"]
+    cfg = CLIConfig(docker_container="box", chat_id=1, working_dir="/w")
+    with patch.dict(os.environ, {"DUCTOR_SOURCE_REPO": "/workspace/repo"}, clear=False):
+        result_cmd, _ = docker_wrap(cmd, cfg)
+    assert "DUCTOR_SOURCE_REPO=/workspace/repo" in result_cmd
 
 
 # -- Multi-agent: sub-agent uses container-relative paths --------------------

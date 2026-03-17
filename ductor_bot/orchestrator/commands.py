@@ -8,6 +8,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ductor_bot.cli.auth import check_all_auth
+from ductor_bot.cli.codex_profile import read_codex_runtime_profile
+from ductor_bot.cli.codex_runtime import codex_runtime_lines
+from ductor_bot.infra.deployment import (
+    DEPLOYMENT_COMPOSE,
+    deployment_mode,
+    sandbox_container_name,
+    source_repo_status,
+)
 from ductor_bot.infra.version import check_pypi, get_current_version
 from ductor_bot.orchestrator.registry import OrchestratorResult
 from ductor_bot.orchestrator.selectors.cron_selector import cron_selector_start
@@ -186,11 +194,26 @@ def _build_codex_cache_block(orch: Orchestrator) -> str:
     if not cache or not cache.models:
         return "\n🔄 Codex Model Cache: Not loaded"
     default_model = next((m.id for m in cache.models if m.is_default), "N/A")
+    profile = read_codex_runtime_profile()
+    runtime_lines = []
+    if profile.model_provider:
+        runtime_lines.append(f"  Model provider: {profile.model_provider}")
+    if profile.service_tier:
+        runtime_lines.append(f"  Service tier: {profile.service_tier}")
+    if profile.model_context_window:
+        runtime_lines.append(f"  Local context window: {profile.model_context_window}")
+    if profile.base_url:
+        runtime_lines.append(f"  Base URL: {profile.base_url}")
+    source_repo, exists, writable = source_repo_status()
+    if source_repo:
+        state = "writable" if writable else ("present" if exists else "missing")
+        runtime_lines.append(f"  Source repo: {source_repo} ({state})")
     return (
         f"\n🔄 Codex Model Cache:\n"
         f"  Last updated: {cache.last_updated}\n"
         f"  Models cached: {len(cache.models)}\n"
         f"  Default model: {default_model}"
+        + ("\n" + "\n".join(runtime_lines) if runtime_lines else "")
     )
 
 
@@ -235,10 +258,19 @@ async def cmd_diagnose(orch: Orchestrator, _key: SessionKey, _text: str) -> Orch
     logger.info("Diagnose requested")
     version = get_current_version()
     effective_model, effective_provider = orch.resolve_runtime_target(orch._config.model)
+    deploy = deployment_mode()
+    sandbox = sandbox_container_name()
+    source_repo, exists, writable = source_repo_status()
+    deploy_lines = [f"Deployment: {deploy}"]
+    if deploy == DEPLOYMENT_COMPOSE:
+        deploy_lines.append(f"Sandbox container: {sandbox or 'missing'}")
+    if source_repo:
+        repo_state = "writable" if writable else ("present" if exists else "missing")
+        deploy_lines.append(f"Source repo: {source_repo} ({repo_state})")
     info_block = (
         f"Version: `{version}`\n"
         f"Configured: {orch._config.provider} / {orch._config.model}\n"
-        f"Effective runtime: {effective_provider} / {effective_model}"
+        f"Effective runtime: {effective_provider} / {effective_model}\n" + "\n".join(deploy_lines)
     )
 
     cache_block = _build_codex_cache_block(orch)
@@ -288,10 +320,14 @@ def _build_agent_health_block(orch: Orchestrator) -> str:
     return "\n".join(agent_lines)
 
 
-async def _build_status(orch: Orchestrator, key: SessionKey) -> str:
+async def _build_status(orch: Orchestrator, key: SessionKey) -> str:  # noqa: C901
     """Build the /status response text."""
     runtime_model, _runtime_provider = orch.resolve_runtime_target(orch._config.model)
     configured_model = orch._config.model
+    codex_profile = read_codex_runtime_profile()
+    deploy = deployment_mode()
+    sandbox = sandbox_container_name()
+    source_repo, exists, writable = source_repo_status()
 
     def _model_line(model_name: str) -> str:
         if model_name == configured_model:
@@ -333,6 +369,22 @@ async def _build_status(orch: Orchestrator, key: SessionKey) -> str:
     agent_block = _build_agent_health_block(orch)
 
     blocks = ["**Status**", SEP, session_block]
+    deploy_lines = [f"Deployment: {deploy}"]
+    if deploy == DEPLOYMENT_COMPOSE:
+        deploy_lines.append(f"Sandbox: {sandbox or 'missing'}")
+    if source_repo:
+        repo_state = "writable" if writable else ("present" if exists else "missing")
+        deploy_lines.append(f"Source repo: {source_repo} ({repo_state})")
+    blocks += [SEP, "\n".join(deploy_lines)]
+    if orch._config.provider == "codex":
+        runtime_lines = codex_runtime_lines(
+            reasoning_effort=orch._config.reasoning_effort,
+            service_tier_pref=orch._config.codex_service_tier,
+            context_mode_pref=orch._config.codex_context_mode,
+            profile=codex_profile,
+        )
+        if runtime_lines:
+            blocks += [SEP, "\n".join(runtime_lines)]
     if bg_block:
         blocks += [SEP, bg_block]
     blocks += [SEP, auth_block]

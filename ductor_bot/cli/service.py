@@ -40,7 +40,7 @@ class _StreamCallbacks:
     def __init__(
         self,
         on_text: Callable[[str], Awaitable[None]] | None,
-        on_tool: Callable[[str], Awaitable[None]] | None,
+        on_tool: Callable[[ToolUseEvent], Awaitable[None]] | None,
         on_status: Callable[[str | None], Awaitable[None]] | None,
     ) -> None:
         self._on_text = on_text
@@ -60,7 +60,7 @@ class _StreamCallbacks:
         if isinstance(event, ThinkingEvent) and self._on_status is not None:
             await self._on_status("thinking")
         elif isinstance(event, ToolUseEvent) and self._on_tool is not None:
-            await self._on_tool(event.tool_name)
+            await self._on_tool(event)
         elif isinstance(event, SystemStatusEvent) and self._on_status is not None:
             await self._on_status(event.status)
         elif isinstance(event, CompactBoundaryEvent):
@@ -87,6 +87,8 @@ class CLIServiceConfig:
     max_budget_usd: float | None
     permission_mode: str
     reasoning_effort: str = "medium"
+    codex_service_tier: str = "inherit"
+    codex_context_mode: str = "inherit"
     gemini_api_key: str | None = None
     docker_container: str = ""
     claude_cli_parameters: tuple[str, ...] = ()
@@ -131,6 +133,21 @@ class CLIService:
         """Update the default reasoning effort after wizard selection."""
         self._config = replace(self._config, reasoning_effort=effort)
 
+    def update_codex_runtime(
+        self,
+        *,
+        service_tier: str | None = None,
+        context_mode: str | None = None,
+    ) -> None:
+        """Update persisted Codex runtime defaults after selector changes."""
+        updates: dict[str, str] = {}
+        if service_tier is not None:
+            updates["codex_service_tier"] = service_tier
+        if context_mode is not None:
+            updates["codex_context_mode"] = context_mode
+        if updates:
+            self._config = replace(self._config, **updates)
+
     def update_config(self, config: CLIServiceConfig) -> None:
         """Replace the full service config (used by config hot-reload)."""
         self._config = config
@@ -172,7 +189,7 @@ class CLIService:
         self,
         request: AgentRequest,
         on_text_delta: Callable[[str], Awaitable[None]] | None = None,
-        on_tool_activity: Callable[[str], Awaitable[None]] | None = None,
+        on_tool_activity: Callable[[ToolUseEvent], Awaitable[None]] | None = None,
         on_system_status: Callable[[str | None], Awaitable[None]] | None = None,
     ) -> AgentResponse:
         """Execute a streaming CLI call with automatic fallback to non-streaming."""
@@ -318,6 +335,8 @@ class CLIService:
                 max_budget_usd=self._config.max_budget_usd,
                 permission_mode=self._config.permission_mode,
                 reasoning_effort=self._config.reasoning_effort,
+                codex_service_tier=self._config.codex_service_tier,
+                codex_context_mode=self._config.codex_context_mode,
                 gemini_api_key=self._config.gemini_api_key,
                 docker_container=self._config.docker_container,
                 process_registry=self._process_registry,

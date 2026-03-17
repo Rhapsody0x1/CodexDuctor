@@ -2,8 +2,8 @@
     "_comment": "Full example config showing all features. Copy to ~/.ductor/config/config.json and adjust.",
 
     "log_level": "INFO",
-    "provider": "claude",
-    "model": "sonnet",
+    "provider": "codex",
+    "model": "gpt-5.4",
     "ductor_home": "~/.ductor",
     "user_timezone": "Europe/Berlin",
     "update_check": true,

@@ -19,11 +19,14 @@ Edit only when the user asks for behavior changes.
 - `model`: default model id
   - Claude models: `haiku`, `sonnet`, `opus`
   - Codex models:
+    - `gpt-5.4` - Flagship Codex-compatible model, shown with `1M` badge
+    - `gpt-5.3-codex` - Frontier agentic coding model
     - `gpt-5.2-codex` - Frontier agentic coding model
-    - `gpt-5.3-codex` - Latest frontier agentic coding model
     - `gpt-5.1-codex-max` - Codex-optimized for deep and fast reasoning
-    - `gpt-5.2` - Latest frontier model
+    - `gpt-5.2` - General frontier model
     - `gpt-5.1-codex-mini` - Cheaper, faster (limited reasoning)
+    - Codex models are discovered from local `codex app-server model/list`
+    - Mirror-backed Codex setups are supported via local CLI config
   - Gemini models:
     - `gemini-2.5-pro` - Balanced, most capable
     - `gemini-2.5-flash` - Fast and cost-effective

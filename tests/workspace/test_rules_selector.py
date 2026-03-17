@@ -78,6 +78,19 @@ def test_variant_selection_both(mock_paths: DuctorPaths) -> None:
         assert selector.get_variant_suffix() == "all-clis"
 
 
+def test_variant_selection_no_providers_defaults_to_codex(mock_paths: DuctorPaths) -> None:
+    """New installs should fall back to Codex-first rule templates."""
+    auth = {
+        "claude": AuthResult(provider="claude", status=AuthStatus.NOT_FOUND),
+        "codex": AuthResult(provider="codex", status=AuthStatus.NOT_FOUND),
+        "gemini": AuthResult(provider="gemini", status=AuthStatus.NOT_FOUND),
+    }
+
+    with patch("ductor_bot.cli.auth.check_all_auth", return_value=auth):
+        selector = RulesSelector(mock_paths)
+        assert selector.get_variant_suffix() == "codex-only"
+
+
 def test_template_discovery(mock_paths: DuctorPaths) -> None:
     """Test automatic discovery of template directories."""
     auth = {

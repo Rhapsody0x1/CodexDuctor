@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
+import pytest
+
+from ductor_bot.cli.auth import AuthResult, AuthStatus
 from ductor_bot.workspace.init import init_workspace, inject_runtime_environment
 from ductor_bot.workspace.paths import DuctorPaths
 
@@ -62,6 +66,23 @@ def _make_paths(tmp_path: Path) -> DuctorPaths:
         home_defaults=fw_root / "workspace",
         framework_root=fw_root,
     )
+
+
+@pytest.fixture(autouse=True)
+def _disable_external_skill_sync() -> object:
+    with (
+        patch(
+            "ductor_bot.cli.auth.check_all_auth",
+            return_value={
+                "claude": AuthResult("claude", AuthStatus.AUTHENTICATED),
+                "codex": AuthResult("codex", AuthStatus.AUTHENTICATED),
+                "gemini": AuthResult("gemini", AuthStatus.AUTHENTICATED),
+            },
+        ),
+        patch("ductor_bot.workspace.init.sync_bundled_skills"),
+        patch("ductor_bot.workspace.init.sync_skills"),
+    ):
+        yield
 
 
 # -- directory creation --

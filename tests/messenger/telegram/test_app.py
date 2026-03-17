@@ -780,6 +780,56 @@ class TestCallbackQueryHandler:
         await tg_bot._on_callback_query(cb)
         orch.handle_message_streaming.assert_called_once()
 
+    async def test_commit_confirm_callback_is_handled_without_routing_to_orchestrator(self) -> None:
+        tg_bot, _ = _make_tg_bot()
+        orch = _make_orchestrator()
+        tg_bot._orchestrator = orch
+
+        fake_request = MagicMock(id="abc123", commit_sha="deadbeef", restart_hint="Use /restart")
+        cb = _make_callback_query(data="cc:abc123:Confirm Commit")
+
+        with (
+            patch(
+                "ductor_bot.commit_requests.confirm_commit_request",
+                new_callable=MagicMock,
+                return_value=fake_request,
+            ) as mock_confirm,
+            patch(
+                "ductor_bot.messenger.telegram.app.send_rich",
+                new_callable=AsyncMock,
+            ) as mock_send,
+        ):
+            await tg_bot._on_callback_query(cb)
+
+        mock_confirm.assert_called_once()
+        orch.handle_message_streaming.assert_not_called()
+        assert "Commit Created" in mock_send.await_args.args[2]
+
+    async def test_commit_cancel_callback_is_handled_without_routing_to_orchestrator(self) -> None:
+        tg_bot, _ = _make_tg_bot()
+        orch = _make_orchestrator()
+        tg_bot._orchestrator = orch
+
+        fake_request = MagicMock(id="abc123")
+        cb = _make_callback_query(data="cc:abc123:Cancel")
+
+        with (
+            patch(
+                "ductor_bot.commit_requests.cancel_commit_request",
+                new_callable=MagicMock,
+                return_value=fake_request,
+            ) as mock_cancel,
+            patch(
+                "ductor_bot.messenger.telegram.app.send_rich",
+                new_callable=AsyncMock,
+            ) as mock_send,
+        ):
+            await tg_bot._on_callback_query(cb)
+
+        mock_cancel.assert_called_once()
+        orch.handle_message_streaming.assert_not_called()
+        assert "Commit Request Cancelled" in mock_send.await_args.args[2]
+
     async def test_callback_inaccessible_message_ignored(self) -> None:
         from aiogram.types import InaccessibleMessage
 

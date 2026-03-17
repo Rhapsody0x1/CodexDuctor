@@ -117,18 +117,18 @@ async def test_sigkill_still_auto_recovers(orch: Orchestrator) -> None:
     assert result.text == "Recovered"
     assert mock_execute.call_count == 2
     mock_reset_provider.assert_called_once_with(
-        SessionKey(chat_id=1), provider="claude", model="opus"
+        SessionKey(chat_id=1), provider="codex", model="gpt-5.4"
     )
 
 
 async def test_sigkill_resets_only_affected_provider(orch: Orchestrator) -> None:
-    await _establish_session(orch, sid="claude-sid")
+    await _establish_session(orch, sid="codex-sid-primary")
 
-    codex, _ = await orch._sessions.resolve_session(
-        SessionKey(chat_id=1), provider="codex", model="gpt-5.2-codex"
+    claude, _ = await orch._sessions.resolve_session(
+        SessionKey(chat_id=1), provider="claude", model="opus"
     )
-    codex.session_id = "codex-sid"
-    await orch._sessions.update_session(codex)
+    claude.session_id = "claude-sid"
+    await orch._sessions.update_session(claude)
 
     sigkill_resp = _mock_response(is_error=True, result="killed", returncode=-9)
     object.__setattr__(
@@ -141,10 +141,10 @@ async def test_sigkill_resets_only_affected_provider(orch: Orchestrator) -> None
     assert "Execution was interrupted" in result.text
     session = await orch._sessions.get_active(SessionKey(chat_id=1))
     assert session is not None
-    assert session.provider == "claude"
+    assert session.provider == "codex"
     assert session.session_id == ""
-    assert "claude" not in session.provider_sessions
-    assert session.provider_sessions["codex"].session_id == "codex-sid"
+    assert "codex" not in session.provider_sessions
+    assert session.provider_sessions["claude"].session_id == "claude-sid"
 
 
 async def test_streaming_error_preserves_session(orch: Orchestrator) -> None:

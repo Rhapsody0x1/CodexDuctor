@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from ductor_bot.cli.codex_discovery import CodexModelInfo, discover_codex_models
+from ductor_bot.cli.codex_discovery import CodexModelInfo, _discovery_env, discover_codex_models
 
 _INIT_RESPONSE = json.dumps(
     {
@@ -92,6 +93,19 @@ async def test_discover_models_parses_response() -> None:
     assert second.supported_efforts == ("medium", "high")
     assert second.is_default is False
     proc.stdin.close.assert_not_called()
+
+
+def test_discovery_env_prepends_codex_app_resources(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setenv("PATH", "/usr/local/bin:/usr/bin:/bin")
+    resource_dir = tmp_path / "Codex.app" / "Contents" / "Resources"
+    resource_dir.mkdir(parents=True)
+    with patch("ductor_bot.cli.codex_discovery._MACOS_CODEX_RESOURCE_DIR", resource_dir):
+        env = _discovery_env()
+
+    assert env["PATH"].split(os.pathsep)[0] == str(resource_dir)
+    assert "/usr/local/bin:/usr/bin:/bin" in env["PATH"]
 
 
 async def test_discover_models_codex_not_installed() -> None:

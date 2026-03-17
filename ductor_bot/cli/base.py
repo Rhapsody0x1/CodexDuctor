@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from ductor_bot.cli.stream_events import StreamEvent
 from ductor_bot.cli.types import CLIResponse
+from ductor_bot.infra.deployment import DUCTOR_SOURCE_REPO_ENV, source_repo_path
 
 if TYPE_CHECKING:
     from ductor_bot.cli.process_registry import ProcessRegistry
@@ -88,6 +89,8 @@ class CLIConfig:
     images: list[str] = field(default_factory=list)
     instructions: str | None = None
     reasoning_effort: str = "medium"
+    codex_service_tier: str = "inherit"
+    codex_context_mode: str = "inherit"
     # Process tracking (shared across providers):
     process_registry: ProcessRegistry | None = None
     chat_id: int = 0
@@ -116,7 +119,7 @@ def _to_container_path(host_path: Path, main_home: Path) -> str:
     return f"{_CONTAINER_DUCTOR_MOUNT}/{rel.as_posix()}"
 
 
-def docker_wrap(
+def docker_wrap(  # noqa: C901
     cmd: list[str],
     config: CLIConfig,
     *,
@@ -180,6 +183,12 @@ def docker_wrap(
         if extra_env:
             for key, value in extra_env.items():
                 env_flags += ["-e", f"{key}={value}"]
+        shared_repo = source_repo_path()
+        if shared_repo is not None:
+            env_flags += ["-e", f"{DUCTOR_SOURCE_REPO_ENV}={shared_repo}"]
+        framework_root = os.environ.get("DUCTOR_FRAMEWORK_ROOT", "").strip()
+        if framework_root:
+            env_flags += ["-e", f"DUCTOR_FRAMEWORK_ROOT={framework_root}"]
         return (
             [
                 "docker",

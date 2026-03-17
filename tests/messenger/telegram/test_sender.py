@@ -37,6 +37,47 @@ class TestSendRich:
         bot.send_message.assert_called_once()
         bot.send_document.assert_called_once()
 
+    async def test_file_tags_preserve_text_file_order(self, tmp_path: Path) -> None:
+        from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
+
+        test_file = tmp_path / "test.txt"
+        test_file.write_text("content")
+
+        bot = MagicMock()
+        bot.send_message = AsyncMock()
+        bot.send_document = AsyncMock()
+
+        text = f"Before <file:{test_file}> After"
+        await send_rich(bot, 1, text, SendRichOpts(allowed_roots=[tmp_path]))
+
+        assert bot.send_message.call_count == 2
+        first_text = bot.send_message.call_args_list[0].kwargs["text"]
+        second_text = bot.send_message.call_args_list[1].kwargs["text"]
+        assert "Before" in first_text
+        assert "After" in second_text
+        bot.send_document.assert_called_once()
+
+    async def test_multiple_file_tags_interleave_messages_in_order(self, tmp_path: Path) -> None:
+        from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
+
+        f1 = tmp_path / "a.txt"
+        f1.write_text("a")
+        f2 = tmp_path / "b.txt"
+        f2.write_text("b")
+
+        bot = MagicMock()
+        bot.send_message = AsyncMock()
+        bot.send_document = AsyncMock()
+
+        text = f"One <file:{f1}> Two <file:{f2}> Three"
+        await send_rich(bot, 1, text, SendRichOpts(allowed_roots=[tmp_path]))
+
+        assert bot.send_message.call_count == 3
+        assert "One" in bot.send_message.call_args_list[0].kwargs["text"]
+        assert "Two" in bot.send_message.call_args_list[1].kwargs["text"]
+        assert "Three" in bot.send_message.call_args_list[2].kwargs["text"]
+        assert bot.send_document.call_count == 2
+
     async def test_reply_to_first_chunk(self) -> None:
         from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
 

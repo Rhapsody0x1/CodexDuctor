@@ -1122,7 +1122,7 @@ class TelegramBot:
 
         return False
 
-    async def _route_prefix_callback(
+    async def _route_prefix_callback(  # noqa: PLR0911
         self, key: SessionKey, message_id: int, data: str, *, thread_id: int | None = None
     ) -> bool:
         """Handle prefix-based callback namespaces. Returns True when handled."""
@@ -1133,6 +1133,15 @@ class TelegramBot:
 
         if data.startswith("upg:"):
             await self._handle_upgrade_callback(chat_id, message_id, data, thread_id=thread_id)
+            return True
+
+        if data.startswith("cc:"):
+            await self._handle_commit_request_callback(
+                chat_id,
+                message_id,
+                data,
+                thread_id=thread_id,
+            )
             return True
 
         from ductor_bot.orchestrator.selectors.session_selector import is_session_selector_callback
@@ -1215,6 +1224,74 @@ class TelegramBot:
                         thread_id=thread_id,
                     ),
                 )
+
+    async def _handle_commit_request_callback(
+        self,
+        chat_id: int,
+        message_id: int,
+        data: str,
+        *,
+        thread_id: int | None = None,
+    ) -> None:
+        """Handle commit approval callbacks for ductor source changes."""
+        from ductor_bot.commit_requests import (
+            CommitRequestError,
+            cancel_commit_request,
+            confirm_commit_request,
+            parse_commit_callback,
+        )
+
+        parsed = parse_commit_callback(data)
+        if parsed is None:
+            return
+        request_id, action = parsed
+        try:
+            if action == "confirm commit":
+                req = await asyncio.to_thread(
+                    confirm_commit_request,
+                    self._orch.paths.commit_requests_path,
+                    request_id,
+                    chat_id=chat_id,
+                )
+                text = (
+                    f"**Commit Created**\n\n"
+                    f"Request: `{req.id}`\n"
+                    f"Commit: `{req.commit_sha[:8]}`\n\n"
+                    f"{req.restart_hint}\n"
+                    "If this was a source-only change, run `/restart` to load it."
+                )
+            elif action == "cancel":
+                req = await asyncio.to_thread(
+                    cancel_commit_request,
+                    self._orch.paths.commit_requests_path,
+                    request_id,
+                    chat_id=chat_id,
+                )
+                text = (
+                    f"**Commit Request Cancelled**\n\n"
+                    f"Request: `{req.id}` remains uncommitted.\n"
+                    "The working tree changes were kept."
+                )
+            else:
+                text = f"Unsupported commit action: `{action}`"
+        except CommitRequestError as exc:
+            text = f"**Commit Request Error**\n\n{exc}"
+
+        with contextlib.suppress(TelegramBadRequest):
+            await self._bot.edit_message_reply_markup(
+                chat_id=chat_id,
+                message_id=message_id,
+                reply_markup=None,
+            )
+        await send_rich(
+            self._bot,
+            chat_id,
+            text,
+            SendRichOpts(
+                allowed_roots=self.file_roots(self._orch.paths),
+                thread_id=thread_id,
+            ),
+        )
 
     async def _handle_file_browser(
         self, key: SessionKey, message_id: int, data: str, *, thread_id: int | None = None

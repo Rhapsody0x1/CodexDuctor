@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, PropertyMock
 from aiogram.enums import ParseMode
 from aiogram.types import Message
 
+from ductor_bot.cli.stream_events import ToolUseEvent
 from ductor_bot.messenger.telegram.streaming import StreamEditor
 
 
@@ -91,6 +92,27 @@ class TestStreamEditor:
         bot.send_message.assert_called_once()
         call_text = bot.send_message.call_args.kwargs["text"]
         assert "SearchTool" in call_text
+
+    async def test_append_structured_tool_only_shows_compact_summary(self) -> None:
+        bot = MagicMock()
+        sent_msg = MagicMock(spec=Message)
+        bot.send_message = AsyncMock(return_value=sent_msg)
+
+        editor = StreamEditor(bot, chat_id=1)
+        await editor.append_tool(
+            ToolUseEvent(
+                type="assistant",
+                tool_name="Bash",
+                command_excerpt="rm -rf /tmp/example",
+                parameters={"cmd": "rm -rf /tmp/example"},
+                path_targets=["/tmp/example"],
+            )
+        )
+
+        call_text = bot.send_message.call_args.kwargs["text"]
+        assert call_text == "<b>[TOOL: Bash]</b>"
+        assert "rm -rf" not in call_text
+        assert "tg-spoiler" not in call_text
 
     async def test_empty_text_not_sent(self) -> None:
         from ductor_bot.messenger.telegram.streaming import StreamEditor

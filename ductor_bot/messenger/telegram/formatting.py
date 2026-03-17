@@ -141,6 +141,11 @@ def markdown_to_telegram_html(text: str) -> str:
     text = re.sub(r"(?<!\w)_(?!_)(.+?)(?<!_)_(?!\w)", r"<i>\1</i>", text)
     text = re.sub(r"~~(.+?)~~", r"<s>\1</s>", text)
     text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', text)
+    text = re.sub(
+        r'(?<![=">])(https?://[^\s<]+)',
+        r'<a href="\1">\1</a>',
+        text,
+    )
     text = _convert_blockquotes(text)
     text = re.sub(r"^[-*]{3,}$", "\u2014\u2014\u2014", text, flags=re.MULTILINE)
     text = re.sub(r"^- ", "\u2022 ", text, flags=re.MULTILINE)

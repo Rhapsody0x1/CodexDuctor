@@ -233,7 +233,7 @@ def agents_add(rest: list[str]) -> None:
     provider: str | None = questionary.select(
         "Provider:",
         choices=["claude", "codex", "gemini"],
-        default="claude",
+        default="codex",
     ).ask()
     if provider is None:
         _console.print("[dim]Cancelled.[/dim]")
@@ -241,7 +241,7 @@ def agents_add(rest: list[str]) -> None:
 
     model: str | None = questionary.text(
         "Model (e.g. opus, sonnet, o3):",
-        default="sonnet",
+        default="gpt-5.4",
     ).ask()
     if model is None:
         _console.print("[dim]Cancelled.[/dim]")

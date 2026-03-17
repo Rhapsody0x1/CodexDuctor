@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,6 +14,12 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from ductor_bot.infra.deployment import (
+    DEPLOYMENT_COMPOSE,
+    deployment_mode,
+    sandbox_container_name,
+    source_repo_status,
+)
 from ductor_bot.infra.platform import is_windows
 from ductor_bot.workspace.paths import DuctorPaths, resolve_paths
 
@@ -28,9 +35,14 @@ class StatusSummary:
     bot_uptime: str
     provider: str
     model: str
+    deployment: str
     docker_enabled: bool
     docker_name: str | None
     error_count: int
+    sandbox_running: bool = False
+    source_repo: str = ""
+    source_repo_exists: bool = False
+    source_repo_writable: bool = False
 
 
 def build_status_lines(status: StatusSummary, *, paths: DuctorPaths) -> list[str]:
@@ -43,10 +55,18 @@ def build_status_lines(status: StatusSummary, *, paths: DuctorPaths) -> list[str
     else:
         lines.append("[dim]Not running[/dim]")
     lines.append(f"Provider:  [cyan]{status.provider}[/cyan] ({status.model})")
+    if status.deployment == DEPLOYMENT_COMPOSE:
+        sandbox_label = "running" if status.sandbox_running else "unreachable"
+        lines.append(f"Deploy:    [green]compose[/green] ({sandbox_label})")
+    else:
+        lines.append("Deploy:    [dim]host[/dim]")
     if status.docker_enabled:
         lines.append(f"Docker:    [green]enabled[/green] ({status.docker_name})")
     else:
         lines.append("Docker:    [dim]disabled[/dim]")
+    if status.source_repo:
+        repo_state = "writable" if status.source_repo_writable else "read-only/missing"
+        lines.append(f"Source:    [cyan]{status.source_repo}[/cyan] ({repo_state})")
     if status.error_count > 0:
         lines.append(f"Errors:    [bold red]{status.error_count}[/bold red] in latest log")
     else:
@@ -97,6 +117,10 @@ def print_status() -> None:
     docker_name: str | None = None
     if docker_enabled and isinstance(docker_cfg, dict):
         docker_name = str(docker_cfg.get("container_name", "ductor-sandbox"))
+    deployment = deployment_mode()
+    if deployment == DEPLOYMENT_COMPOSE:
+        docker_enabled = True
+        docker_name = sandbox_container_name(fallback=docker_name or "ductor-sandbox")
 
     # Running state
     pid_file = paths.ductor_home / "bot.pid"
@@ -121,6 +145,10 @@ def print_status() -> None:
 
     # Error count from latest log
     error_count = count_log_errors(paths.logs_dir)
+    source_repo, source_repo_exists, source_repo_writable = source_repo_status()
+    sandbox_running = (
+        _compose_sandbox_running(docker_name) if deployment == DEPLOYMENT_COMPOSE else False
+    )
 
     # Build status lines
     summary = StatusSummary(
@@ -129,8 +157,13 @@ def print_status() -> None:
         bot_uptime=bot_uptime,
         provider=str(provider),
         model=str(model),
+        deployment=deployment,
         docker_enabled=docker_enabled,
         docker_name=str(docker_name) if docker_name else None,
+        sandbox_running=sandbox_running,
+        source_repo=source_repo,
+        source_repo_exists=source_repo_exists,
+        source_repo_writable=source_repo_writable,
         error_count=error_count,
     )
     lines = build_status_lines(summary, paths=paths)
@@ -148,6 +181,29 @@ def print_status() -> None:
     agents = load_agents_registry(paths)
     if agents:
         print_agents_status(agents, bot_running=bot_running)
+
+
+def _compose_sandbox_running(container_name: str | None) -> bool:
+    """Return True when the compose sandbox container is running."""
+    if not container_name:
+        return False
+    try:
+        proc = subprocess.run(
+            [
+                "docker",
+                "container",
+                "inspect",
+                "-f",
+                "{{.State.Running}}",
+                container_name,
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+    except OSError:
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "true"
 
 
 def print_usage() -> None:

@@ -11,6 +11,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
+from ductor_bot.cli.stream_events import ToolUseEvent
+
 if TYPE_CHECKING:
     from nio import AsyncClient
 
@@ -55,8 +57,9 @@ class MatrixStreamEditor:
         """Append text to the current segment buffer."""
         self._buffer += delta
 
-    async def on_tool(self, tool_name: str) -> None:
+    async def on_tool(self, tool: ToolUseEvent | str) -> None:
         """Flush the buffer on tool activity and log the segment."""
+        tool_name = tool.tool_name if isinstance(tool, ToolUseEvent) else tool
         self._segment_count += 1
         logger.info(
             "Matrix streaming: tool=%s segment=%d buf_len=%d",

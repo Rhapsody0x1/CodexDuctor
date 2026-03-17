@@ -45,6 +45,37 @@ _VIDEO_SUFFIXES = frozenset({".mp4"})
 _AUDIO_SUFFIXES = frozenset({".mp3", ".m4a"})
 
 
+@dataclass(frozen=True, slots=True)
+class _RichPart:
+    kind: str
+    text: str = ""
+    path: Path | None = None
+
+
+def _split_rich_parts(text: str) -> tuple[list[_RichPart], InlineKeyboardMarkup | None]:
+    """Split rich text into ordered text/file parts after button extraction."""
+    clean_text, markup = extract_buttons(text)
+    parts: list[_RichPart] = []
+    cursor = 0
+    for match in FILE_PATH_RE.finditer(clean_text):
+        start, end = match.span()
+        if start > cursor:
+            chunk = clean_text[cursor:start]
+            if chunk.strip():
+                parts.append(_RichPart(kind="text", text=chunk.strip()))
+        parts.append(_RichPart(kind="file", path=path_from_file_tag(match.group(1))))
+        cursor = end
+    if cursor < len(clean_text):
+        tail = clean_text[cursor:]
+        if tail.strip():
+            parts.append(_RichPart(kind="text", text=tail.strip()))
+    return parts, markup
+
+
+def _has_file_parts(parts: Sequence[_RichPart]) -> bool:
+    return any(part.kind == "file" for part in parts)
+
+
 def _select_telegram_upload_mode(path: Path, mime: str) -> str:
     """Return best Telegram upload mode for this file.
 
@@ -124,6 +155,40 @@ async def send_files_from_text(
         )
 
 
+async def send_rich_parts(  # noqa: PLR0913
+    bot: Bot,
+    chat_id: int,
+    parts: Sequence[_RichPart],
+    *,
+    reply_to_message_id: int | None = None,
+    allowed_roots: Sequence[Path] | None = None,
+    thread_id: int | None = None,
+) -> Message | None:
+    """Send ordered rich parts and return the last text message, if any."""
+    last_msg: Message | None = None
+    replied = False
+    for part in parts:
+        if part.kind == "text":
+            last_msg = await _send_text_chunks(
+                bot,
+                chat_id,
+                part.text,
+                reply_to_message_id=reply_to_message_id if not replied else None,
+                thread_id=thread_id,
+            )
+            replied = replied or last_msg is not None
+            continue
+        if part.path is not None:
+            await send_file(
+                bot,
+                chat_id,
+                part.path,
+                allowed_roots=allowed_roots,
+                thread_id=thread_id,
+            )
+    return last_msg
+
+
 async def _send_text_chunks(
     bot: Bot,
     chat_id: int,
@@ -190,21 +255,20 @@ async def send_rich(
     are extracted from ``[button:...]`` markers in the text.
     """
     o = opts or SendRichOpts()
-    file_paths = FILE_PATH_RE.findall(text)
-    clean_text = FILE_PATH_RE.sub("", text).strip()
-    logger.debug("Sending rich text chars=%d files=%d", len(clean_text), len(file_paths))
+    parts, extracted_markup = _split_rich_parts(text)
+    file_count = sum(1 for part in parts if part.kind == "file")
+    text_chars = sum(len(part.text) for part in parts if part.kind == "text")
+    logger.debug("Sending rich text chars=%d files=%d", text_chars, file_count)
 
-    button_markup = o.reply_markup if o.reply_markup is not None else extract_buttons(clean_text)[1]
-    last_msg: Message | None = None
-
-    if clean_text:
-        last_msg = await _send_text_chunks(
-            bot,
-            chat_id,
-            clean_text,
-            reply_to_message_id=o.reply_to_message_id,
-            thread_id=o.thread_id,
-        )
+    button_markup = o.reply_markup if o.reply_markup is not None else extracted_markup
+    last_msg = await send_rich_parts(
+        bot,
+        chat_id,
+        parts,
+        reply_to_message_id=o.reply_to_message_id,
+        allowed_roots=o.allowed_roots,
+        thread_id=o.thread_id,
+    )
 
     if button_markup is not None and last_msg is not None:
         try:
@@ -217,15 +281,6 @@ async def send_rich(
             logger.debug("Network error attaching keyboard (likely shutdown)")
         except TelegramBadRequest:
             logger.warning("Failed to attach button keyboard in send_rich")
-
-    for fp in file_paths:
-        await send_file(
-            bot,
-            chat_id,
-            path_from_file_tag(fp),
-            allowed_roots=o.allowed_roots,
-            thread_id=o.thread_id,
-        )
 
 
 async def send_file(

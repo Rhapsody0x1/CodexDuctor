@@ -96,7 +96,7 @@ class TestLoadConfig:
                 config = load_config()
 
         assert paths.config_path.exists()
-        assert config.provider == "claude"
+        assert config.provider == "codex"
         created = json.loads(paths.config_path.read_text(encoding="utf-8"))
         assert created["gemini_api_key"] == "null"
 

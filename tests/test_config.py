@@ -24,8 +24,8 @@ def _reset_gemini_models() -> None:
 
 def test_agent_config_defaults() -> None:
     cfg = AgentConfig()
-    assert cfg.provider == "claude"
-    assert cfg.model == "opus"
+    assert cfg.provider == "codex"
+    assert cfg.model == "gpt-5.4"
     assert cfg.idle_timeout_minutes == 1440
     assert cfg.daily_reset_hour == 4
     assert cfg.cli_timeout == 1800.0

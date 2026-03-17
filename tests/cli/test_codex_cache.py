@@ -193,6 +193,47 @@ async def test_force_refresh_ignores_fresh_cache(
         assert result.models[0].id == "gpt-4o"
 
 
+async def test_legacy_detached_discovery_is_upgraded_to_fallback(tmp_path: Path) -> None:
+    """Legacy 5.1-only app-server output should not shrink the selector surface."""
+    cache_path = tmp_path / "codex_models.json"
+    legacy_models = [
+        CodexModelInfo(
+            id="gpt-5.1-codex",
+            display_name="gpt-5.1-codex",
+            description="Optimized for codex.",
+            supported_efforts=("low", "medium", "high"),
+            default_effort="medium",
+            is_default=False,
+        ),
+        CodexModelInfo(
+            id="gpt-5.1-codex-mini",
+            display_name="gpt-5.1-codex-mini",
+            description="Optimized for codex. Cheaper, faster, but less capable.",
+            supported_efforts=("medium", "high"),
+            default_effort="medium",
+            is_default=False,
+        ),
+        CodexModelInfo(
+            id="gpt-5.1",
+            display_name="gpt-5.1",
+            description="Broad world knowledge with strong general reasoning.",
+            supported_efforts=("low", "medium", "high"),
+            default_effort="medium",
+            is_default=False,
+        ),
+    ]
+
+    with patch(
+        "ductor_bot.cli.codex_cache.discover_codex_models",
+        AsyncMock(return_value=legacy_models),
+    ):
+        result = await CodexModelCache.load_or_refresh(cache_path, force_refresh=True)
+
+    assert [model.id for model in result.models] == [model.id for model in _FALLBACK_CODEX_MODELS]
+    saved = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert [model["id"] for model in saved["models"]] == [model.id for model in _FALLBACK_CODEX_MODELS]
+
+
 def test_validate_model_exists(fresh_cache: CodexModelCache) -> None:
     """Should return True for existing model."""
     assert fresh_cache.validate_model("gpt-4o") is True

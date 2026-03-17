@@ -19,6 +19,15 @@ from ductor_bot.cli.codex_events import (
     parse_codex_jsonl,
     parse_codex_stream_event,
 )
+from ductor_bot.cli.codex_profile import (
+    CODEX_CONTEXT_MODE_1M,
+    CODEX_ONE_M_AUTO_COMPACT_TOKEN_LIMIT,
+    CODEX_ONE_M_CONTEXT_WINDOW,
+    CODEX_SERVICE_TIER_FAST,
+    CODEX_SERVICE_TIER_FLEX,
+    normalize_codex_context_mode,
+    normalize_codex_service_tier,
+)
 from ductor_bot.cli.executor import (
     SubprocessResult,
     SubprocessSpec,
@@ -32,6 +41,7 @@ from ductor_bot.cli.stream_events import (
     SystemInitEvent,
 )
 from ductor_bot.cli.types import CLIResponse
+from ductor_bot.infra.deployment import source_repo_path
 
 if TYPE_CHECKING:
     from ductor_bot.cli.timeout_controller import TimeoutController
@@ -108,7 +118,7 @@ class CodexCLI(BaseCLI):
             cmd.append(final_prompt)
         return cmd
 
-    def _build_command(
+    def _build_command(  # noqa: C901
         self,
         prompt: str,
         resume_session: str | None = None,
@@ -132,10 +142,24 @@ class CodexCLI(BaseCLI):
             cmd += ["--model", cfg.model]
         if cfg.reasoning_effort and cfg.reasoning_effort != "default":
             cmd += ["-c", f"model_reasoning_effort={cfg.reasoning_effort}"]
+        service_tier = normalize_codex_service_tier(cfg.codex_service_tier)
+        if service_tier == CODEX_SERVICE_TIER_FAST:
+            cmd += ["-c", f"service_tier={CODEX_SERVICE_TIER_FAST}"]
+        elif service_tier == CODEX_SERVICE_TIER_FLEX:
+            cmd += ["-c", f"service_tier={CODEX_SERVICE_TIER_FLEX}"]
+        if normalize_codex_context_mode(cfg.codex_context_mode) == CODEX_CONTEXT_MODE_1M:
+            cmd += ["-c", f"model_context_window={CODEX_ONE_M_CONTEXT_WINDOW}"]
+            cmd += [
+                "-c",
+                f"model_auto_compact_token_limit={CODEX_ONE_M_AUTO_COMPACT_TOKEN_LIMIT}",
+            ]
         if cfg.instructions:
             cmd += ["--instructions", cfg.instructions]
         for img in cfg.images:
             cmd += ["--image", img]
+        shared_repo = source_repo_path()
+        if shared_repo is not None:
+            cmd += ["--add-dir", str(shared_repo)]
 
         # Add extra CLI parameters before the separator
         if cfg.cli_parameters:

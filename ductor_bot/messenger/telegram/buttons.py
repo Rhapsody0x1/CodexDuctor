@@ -17,6 +17,7 @@ import re
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 _BUTTON_RE = re.compile(r"\[button:([^\]]+)\]")
+_COMMIT_REQUEST_RE = re.compile(r"<commit-request:([a-zA-Z0-9_-]+)>")
 _CODE_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 
@@ -72,6 +73,11 @@ def extract_buttons(text: str) -> tuple[str, InlineKeyboardMarkup | None]:
         return text, None
 
     masked, saved = _mask_code(text)
+    commit_request_id = ""
+    commit_match = _COMMIT_REQUEST_RE.search(masked)
+    if commit_match:
+        commit_request_id = commit_match.group(1)
+        masked = _COMMIT_REQUEST_RE.sub("", masked)
 
     rows: list[list[InlineKeyboardButton]] = []
 
@@ -87,7 +93,9 @@ def extract_buttons(text: str) -> tuple[str, InlineKeyboardMarkup | None]:
             btns.append(
                 InlineKeyboardButton(
                     text=label,
-                    callback_data=_truncate_callback_data(label),
+                    callback_data=_truncate_callback_data(
+                        f"cc:{commit_request_id}:{label}" if commit_request_id else label
+                    ),
                 ),
             )
         if btns:
@@ -119,6 +127,8 @@ def extract_buttons_for_session(
     for row in markup.inline_keyboard:
         for btn in row:
             if btn.callback_data:
+                if btn.callback_data.startswith("cc:"):
+                    continue
                 btn.callback_data = _truncate_callback_data(
                     f"ns:{session_name}:{btn.callback_data}"
                 )
@@ -135,6 +145,7 @@ def strip_button_syntax(text: str) -> str:
         return text
 
     masked, saved = _mask_code(text)
+    masked = _COMMIT_REQUEST_RE.sub("", masked)
     stripped = _BUTTON_RE.sub("", masked)
     restored = _restore_code(stripped, saved)
     return _collapse_blank_lines(restored).strip()

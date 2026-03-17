@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from ductor_bot.cli.auth import AuthResult, AuthStatus
 from ductor_bot.config import AgentConfig
 from ductor_bot.orchestrator.core import Orchestrator
 from ductor_bot.workspace.init import init_workspace
@@ -48,7 +49,19 @@ def workspace(tmp_path: Path) -> tuple[DuctorPaths, AgentConfig]:
     paths = DuctorPaths(
         ductor_home=tmp_path / "home", home_defaults=fw_root / "workspace", framework_root=fw_root
     )
-    init_workspace(paths)
+    with (
+        patch(
+            "ductor_bot.cli.auth.check_all_auth",
+            return_value={
+                "claude": AuthResult("claude", AuthStatus.AUTHENTICATED),
+                "codex": AuthResult("codex", AuthStatus.AUTHENTICATED),
+                "gemini": AuthResult("gemini", AuthStatus.AUTHENTICATED),
+            },
+        ),
+        patch("ductor_bot.workspace.init.sync_bundled_skills"),
+        patch("ductor_bot.workspace.init.sync_skills"),
+    ):
+        init_workspace(paths)
     config = AgentConfig()
     return paths, config
 
